@@ -303,6 +303,10 @@ final class MainWindowController: NSWindowController, NSUserInterfaceValidations
 			return validateToggleStarred(item)
 		}
 
+		if item.action == #selector(downvoteAuthor(_:)) || item.action == #selector(downvoteAuthorEverywhere(_:)) {
+			return currentTimelineViewController?.canDownvoteSelectedAuthors ?? false
+		}
+
 		if item.action == #selector(markAboveArticlesAsRead(_:)) {
 			return canMarkAboveArticlesAsRead()
 		}
@@ -481,6 +485,14 @@ final class MainWindowController: NSWindowController, NSUserInterfaceValidations
 
 	@IBAction func toggleStarred(_ sender: Any?) {
 		currentTimelineViewController?.toggleStarredStatusForSelectedArticles()
+	}
+
+	@IBAction func downvoteAuthor(_ sender: Any?) {
+		currentTimelineViewController?.downvoteSelectedAuthors(everywhere: false)
+	}
+
+	@IBAction func downvoteAuthorEverywhere(_ sender: Any?) {
+		currentTimelineViewController?.downvoteSelectedAuthors(everywhere: true)
 	}
 
 	@IBAction func toggleArticleExtractor(_ sender: Any?) {
@@ -930,6 +942,8 @@ extension NSToolbarItem.Identifier {
 	static let nextUnread = NSToolbarItem.Identifier("nextUnread")
 	static let markRead = NSToolbarItem.Identifier("markRead")
 	static let markStar = NSToolbarItem.Identifier("markStar")
+	static let downvoteAuthor = NSToolbarItem.Identifier("downvoteAuthor")
+	static let downvoteAuthorEverywhere = NSToolbarItem.Identifier("downvoteAuthorEverywhere")
 	static let readerView = NSToolbarItem.Identifier("readerView")
 	static let openInBrowser = NSToolbarItem.Identifier("openInBrowser")
 	static let share = NSToolbarItem.Identifier("share")
@@ -987,6 +1001,16 @@ extension MainWindowController: NSToolbarDelegate {
 		case .markStar:
 			let title = NSLocalizedString("Star", comment: "Star")
 			return buildToolbarButton(.markStar, title, Assets.Images.starOpen, "toggleStarred:")
+
+		case .downvoteAuthor:
+			let title = NSLocalizedString("Downvote Author", comment: "Downvote Author")
+			let image = NSImage(systemSymbolName: "hand.thumbsdown", accessibilityDescription: title) ?? NSImage()
+			return buildToolbarButton(.downvoteAuthor, title, image, "downvoteAuthor:")
+
+		case .downvoteAuthorEverywhere:
+			let title = NSLocalizedString("Downvote Author in All Feeds", comment: "Downvote Author in All Feeds")
+			let image = NSImage(systemSymbolName: "hand.thumbsdown.fill", accessibilityDescription: title) ?? NSImage()
+			return buildToolbarButton(.downvoteAuthorEverywhere, title, image, "downvoteAuthorEverywhere:")
 
 		case .nextUnread:
 			let title = NSLocalizedString("Next Unread", comment: "Next Unread")
@@ -1053,6 +1077,8 @@ extension MainWindowController: NSToolbarDelegate {
 			.nextUnread,
 			.markRead,
 			.markStar,
+			.downvoteAuthor,
+			.downvoteAuthorEverywhere,
 			.readerView,
 			.openInBrowser,
 			.share,
@@ -1074,6 +1100,8 @@ extension MainWindowController: NSToolbarDelegate {
 			.timelineTrackingSeparator,
 			.markRead,
 			.markStar,
+			.downvoteAuthor,
+			.downvoteAuthorEverywhere,
 			.nextUnread,
 			.readerView,
 			.share,

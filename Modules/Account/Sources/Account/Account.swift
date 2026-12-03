@@ -813,6 +813,25 @@ public enum FetchType {
 	// MARK: - Fetching Articles
 
 	public func fetchArticles(_ fetchType: FetchType) -> Set<Article> {
+		filtered(fetchUnfilteredArticles(fetchType), for: fetchType)
+	}
+
+	public func fetchArticlesAsync(_ fetchType: FetchType) async -> Set<Article> {
+		let articles = await fetchUnfilteredArticlesAsync(fetchType)
+		return filtered(articles, for: fetchType)
+	}
+
+	/// Explicit lookups by ID and starred articles stay visible; everything else hides filtered authors.
+	private func filtered(_ articles: Set<Article>, for fetchType: FetchType) -> Set<Article> {
+		switch fetchType {
+		case .articleIDs, .starred:
+			return articles
+		default:
+			return ArticleFilter.shared.filter(articles)
+		}
+	}
+
+	private func fetchUnfilteredArticles(_ fetchType: FetchType) -> Set<Article> {
 		switch fetchType {
 		case .starred(let limit):
 			return _fetchStarredArticles(limit: limit)
@@ -837,7 +856,7 @@ public enum FetchType {
 		}
 	}
 
-	public func fetchArticlesAsync(_ fetchType: FetchType) async -> Set<Article> {
+	private func fetchUnfilteredArticlesAsync(_ fetchType: FetchType) async -> Set<Article> {
 		switch fetchType {
 		case .starred(let limit):
 			return await _fetchStarredArticlesAsync(limit: limit)
@@ -944,6 +963,7 @@ public enum FetchType {
 
 		let articleChanges = await database.updateAsync(parsedItems: parsedItems, feedID: feedID, deleteOlder: deleteOlder)
 		sendNotificationAbout(articleChanges)
+		await markFilteredArticlesAsRead(articleChanges.new ?? [])
 		return articleChanges
 	}
 
@@ -958,7 +978,32 @@ public enum FetchType {
 
 		let newAndUpdatedArticles = await database.updateAsync(feedIDsAndItems: feedIDsAndItems, defaultRead: defaultRead)
 		sendNotificationAbout(newAndUpdatedArticles)
+		await markFilteredArticlesAsRead(newAndUpdatedArticles.new ?? [])
 		return newAndUpdatedArticles
+	}
+
+	/// Mark every unread article that matches an `ArticleFilter` rule as read.
+	func markAllFilteredArticlesAsRead() async {
+		guard ArticleFilter.shared.hasRules else {
+			return
+		}
+		await markFilteredArticlesAsRead(await _fetchUnreadArticlesAsync())
+	}
+
+	/// Mark unread `articles` that match an `ArticleFilter` rule as read, so hidden articles stop counting as unread.
+	func markFilteredArticlesAsRead(_ articles: Set<Article>) async {
+		guard ArticleFilter.shared.hasRules else {
+			return
+		}
+		let articleIDs = Set(articles.filter { !$0.status.read && ArticleFilter.shared.matches($0) }.map(\.articleID))
+		guard !articleIDs.isEmpty else {
+			return
+		}
+		do {
+			try await markArticles(articleIDs: articleIDs, statusKey: .read, flag: true)
+		} catch {
+			Self.logger.error("Account: markFilteredArticlesAsRead: \(error.localizedDescription, privacy: .public)")
+		}
 	}
 
 	/// Mark statuses for articleIDs. Returns the articleIDs whose status actually changed.

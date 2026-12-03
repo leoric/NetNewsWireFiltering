@@ -1747,7 +1747,7 @@ private extension TimelineViewController {
 		replaceArticles(with: fetchedArticles)
 	}
 
-	func fetchAndReplaceArticlesAsync(completion: (() -> Void)? = nil) {
+	internal func fetchAndReplaceArticlesAsync(completion: (() -> Void)? = nil) {
 		// To be called when we need to do an entire fetch, but an async delay is okay.
 		// Example: we have the Today feed selected, and the calendar day just changed.
 		cancelPendingAsyncFetches()
