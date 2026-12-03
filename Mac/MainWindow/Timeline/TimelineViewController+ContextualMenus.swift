@@ -64,6 +64,37 @@ extension TimelineViewController {
 		markArticles(articles, starred: false)
 	}
 
+	@objc func downvoteAuthorFromContextualMenu(_ sender: Any?) {
+		guard let articles = articles(from: sender) else { return }
+		downvoteAuthors(of: articles, everywhere: false)
+	}
+
+	@objc func downvoteAuthorEverywhereFromContextualMenu(_ sender: Any?) {
+		guard let articles = articles(from: sender) else { return }
+		downvoteAuthors(of: articles, everywhere: true)
+	}
+
+	@objc func resetArticleFiltersFromContextualMenu(_ sender: Any?) {
+		ArticleFilter.shared.removeAllRules()
+		fetchAndReplaceArticlesAsync()
+	}
+
+	/// True when at least one selected article has an author that can be downvoted.
+	var canDownvoteSelectedAuthors: Bool {
+		selectedArticles.contains { ArticleFilter.authorName(of: $0) != nil }
+	}
+
+	func downvoteSelectedAuthors(everywhere: Bool) {
+		downvoteAuthors(of: selectedArticles, everywhere: everywhere)
+	}
+
+	func downvoteAuthors(of articles: [Article], everywhere: Bool) {
+		Task { @MainActor in
+			await ArticleFilter.shared.downvoteAuthors(of: articles, everywhere: everywhere)
+			fetchAndReplaceArticlesAsync()
+		}
+	}
+
 	@objc func selectFeedInSidebarFromContextualMenu(_ sender: Any?) {
 		guard let menuItem = sender as? NSMenuItem, let feed = menuItem.representedObject as? Feed else {
 			return
@@ -171,6 +202,16 @@ private extension TimelineViewController {
 
 		menu.addSeparatorIfNeeded()
 
+		if articles.contains(where: { ArticleFilter.authorName(of: $0) != nil }) {
+			menu.addItem(downvoteAuthorMenuItem(articles))
+			menu.addItem(downvoteAuthorEverywhereMenuItem(articles))
+		}
+		if ArticleFilter.shared.hasRules {
+			menu.addItem(resetArticleFiltersMenuItem())
+		}
+
+		menu.addSeparatorIfNeeded()
+
 		if articles.count == 1, let feed = articles.first!.feed {
 			if !(representedObjects?.contains(where: { $0 as? Feed == feed }) ?? false) {
 				menu.addItem(selectFeedInSidebarMenuItem(feed))
@@ -247,6 +288,18 @@ private extension TimelineViewController {
 
 	func markBelowReadMenuItem(_ articles: [Article]) -> NSMenuItem {
 		menuItem(NSLocalizedString("Mark Below as Read", comment: "Command"), #selector(markBelowArticlesReadFromContextualMenu(_:)), articles)
+	}
+
+	func downvoteAuthorMenuItem(_ articles: [Article]) -> NSMenuItem {
+		menuItem(NSLocalizedString("Downvote Author", comment: "Command"), #selector(downvoteAuthorFromContextualMenu(_:)), articles)
+	}
+
+	func downvoteAuthorEverywhereMenuItem(_ articles: [Article]) -> NSMenuItem {
+		menuItem(NSLocalizedString("Downvote Author in All Feeds", comment: "Command"), #selector(downvoteAuthorEverywhereFromContextualMenu(_:)), articles)
+	}
+
+	func resetArticleFiltersMenuItem() -> NSMenuItem {
+		menuItem(NSLocalizedString("Reset Author Filters", comment: "Command"), #selector(resetArticleFiltersFromContextualMenu(_:)), "")
 	}
 
 	func selectFeedInSidebarMenuItem(_ feed: Feed) -> NSMenuItem {

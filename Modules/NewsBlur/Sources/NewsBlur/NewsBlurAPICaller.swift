@@ -192,4 +192,14 @@ public final class NewsBlurAPICaller: Sendable {
 		try await sendUpdates(endpoint: "reader/move_feed_to_folder",
 							  payload: NewsBlurFeedChange.move(feedID, from, to))
 	}
+
+	public func dislikeAuthor(_ author: String, feedID: String, global: Bool) async throws {
+		let (_, payload) = try await sendUpdates(endpoint: "classifier/save",
+												 payload: NewsBlurClassifierChange(author: author, feedID: feedID, global: global),
+												 resultType: NewsBlurClassifierResponse.self)
+		// NewsBlur reports failures in the body, with HTTP 200.
+		if let payload, payload.code != 0 {
+			throw NewsBlurError.general(message: payload.message ?? "NewsBlur could not save the classifier")
+		}
+	}
 }

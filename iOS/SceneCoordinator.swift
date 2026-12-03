@@ -1540,6 +1540,18 @@ struct SidebarItemNode: Hashable, Sendable {
 		markArticlesWithUndo([article], statusKey: .starred, flag: !article.status.starred)
 	}
 
+	func downvoteAuthor(of article: Article, everywhere: Bool) {
+		Task { @MainActor in
+			await ArticleFilter.shared.downvoteAuthors(of: [article], everywhere: everywhere)
+			fetchAndReplaceArticlesAsync(animated: true, emptyFirst: false) {}
+		}
+	}
+
+	func resetArticleFilters() {
+		ArticleFilter.shared.removeAllRules()
+		fetchAndReplaceArticlesAsync(animated: true, emptyFirst: false) {}
+	}
+
 	func timelineFeedIsEqualTo(_ feed: Feed) -> Bool {
 		guard let timelineFeed = timelineFeed as? Feed else {
 			return false
