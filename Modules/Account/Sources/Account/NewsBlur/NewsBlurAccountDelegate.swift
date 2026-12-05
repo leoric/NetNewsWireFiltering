@@ -510,6 +510,20 @@ import Secrets
 		}
 	}
 
+	/// Train NewsBlur to hide an author. Best effort: local filtering already worked, so failures are only logged.
+	func dislikeAuthor(_ author: String, feedID: String, everywhere: Bool) async {
+		do {
+			try await caller.dislikeAuthor(author, feedID: feedID, global: everywhere)
+		} catch {
+			Self.logger.error("NewsBlur: dislikeAuthor failed: \(error.localizedDescription, privacy: .public)")
+			// Global training needs Premium Archive; at least train the one feed.
+			guard everywhere else {
+				return
+			}
+			try? await caller.dislikeAuthor(author, feedID: feedID, global: false)
+		}
+	}
+
 	func accountDidInitialize() {
 		credentials = try? account?.retrieveCredentials(type: .newsBlurSessionID)
 

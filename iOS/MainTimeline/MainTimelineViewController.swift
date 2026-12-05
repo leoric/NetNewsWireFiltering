@@ -644,6 +644,20 @@ extension MainTimelineViewController: UICollectionViewDelegate {
 				menuElements.append(UIMenu(title: "", options: .displayInline, children: secondaryActions))
 			}
 
+			var filterActions = [UIAction]()
+			if let action = self.downvoteAuthorAction(article, everywhere: false) {
+				filterActions.append(action)
+			}
+			if let action = self.downvoteAuthorAction(article, everywhere: true) {
+				filterActions.append(action)
+			}
+			if let action = self.resetArticleFiltersAction() {
+				filterActions.append(action)
+			}
+			if !filterActions.isEmpty {
+				menuElements.append(UIMenu(title: "", options: .displayInline, children: filterActions))
+			}
+
 			var copyActions = [UIAction]()
 			if let action = self.copyArticleURLAction(article) {
 				copyActions.append(action)
@@ -875,6 +889,10 @@ private extension MainTimelineViewController {
 					}
 
 					if let action = self.markAllInFeedAsReadAlertAction(article, indexPath: indexPath, completion: completion) {
+						alert.addAction(action)
+					}
+
+					for action in self.filterAlertActions(article, completion: completion) {
 						alert.addAction(action)
 					}
 
@@ -1483,6 +1501,50 @@ extension MainTimelineViewController {
 	func discloseFeed(_ feed: Feed, animations: Animations = []) {
 		assert(coordinator != nil)
 		coordinator?.discloseFeed(feed, animations: animations)
+	}
+
+	func downvoteAuthorTitle(everywhere: Bool) -> String {
+		everywhere ?
+			NSLocalizedString("Downvote Author in All Feeds", comment: "Command") :
+			NSLocalizedString("Downvote Author", comment: "Command")
+	}
+
+	func downvoteAuthorAction(_ article: Article, everywhere: Bool) -> UIAction? {
+		guard ArticleFilter.authorName(of: article) != nil else { return nil }
+
+		let image = UIImage(systemName: everywhere ? "hand.thumbsdown.fill" : "hand.thumbsdown")
+		return UIAction(title: downvoteAuthorTitle(everywhere: everywhere), image: image) { [weak self] _ in
+			self?.coordinator?.downvoteAuthor(of: article, everywhere: everywhere)
+		}
+	}
+
+	func resetArticleFiltersAction() -> UIAction? {
+		guard ArticleFilter.shared.hasRules else { return nil }
+
+		let title = NSLocalizedString("Reset Author Filters", comment: "Command")
+		return UIAction(title: title, image: UIImage(systemName: "arrow.counterclockwise")) { [weak self] _ in
+			self?.coordinator?.resetArticleFilters()
+		}
+	}
+
+	func filterAlertActions(_ article: Article, completion: @escaping (Bool) -> Void) -> [UIAlertAction] {
+		var actions = [UIAlertAction]()
+		if ArticleFilter.authorName(of: article) != nil {
+			for everywhere in [false, true] {
+				actions.append(UIAlertAction(title: downvoteAuthorTitle(everywhere: everywhere), style: .default) { [weak self] _ in
+					self?.coordinator?.downvoteAuthor(of: article, everywhere: everywhere)
+					completion(true)
+				})
+			}
+		}
+		if ArticleFilter.shared.hasRules {
+			let title = NSLocalizedString("Reset Author Filters", comment: "Command")
+			actions.append(UIAlertAction(title: title, style: .default) { [weak self] _ in
+				self?.coordinator?.resetArticleFilters()
+				completion(true)
+			})
+		}
+		return actions
 	}
 
 	func discloseFeedAction(_ article: Article) -> UIAction? {
