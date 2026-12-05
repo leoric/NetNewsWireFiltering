@@ -37,6 +37,7 @@ enum AppDefaults {
 		static let timelineNumberOfLines = "timelineNumberOfLines"
 		static let timelineShowFullTitles = "timelineShowFullTitles"
 		static let timelineFadeReadArticles = "timelineFadeReadArticles"
+		static let timelineHideReadArticlesAutomatically = "timelineHideReadArticlesAutomatically"
 		static let timelineFeedNameAndDateAboveTitle = "timelineFeedNameAndDateAboveTitle"
 	}
 
@@ -59,6 +60,7 @@ enum AppDefaults {
 			Key.timelineTextSize: TimelineTextSize.medium.rawValue,
 			Key.timelineShowFullTitles: false,
 			Key.timelineFadeReadArticles: false,
+			Key.timelineHideReadArticlesAutomatically: false,
 			Key.timelineFeedNameAndDateAboveTitle: true
 		]
 	}
@@ -275,6 +277,18 @@ enum AppDefaults {
 		set {
 			UserDefaults.standard.set(newValue, forKey: Key.timelineFadeReadArticles)
 			NotificationCenter.default.post(name: .timelineFadeReadArticlesDidChange, object: nil)
+		}
+	}
+
+	/// When the timeline hides read articles, an article that has been read stays
+	/// until the user moves on from it. With this on, it leaves the timeline then.
+	static var timelineHideReadArticlesAutomatically: Bool {
+		get {
+			UserDefaults.standard.bool(forKey: Key.timelineHideReadArticlesAutomatically)
+		}
+		set {
+			UserDefaults.standard.set(newValue, forKey: Key.timelineHideReadArticlesAutomatically)
+			NotificationCenter.default.post(name: .timelineHideReadArticlesAutomaticallyDidChange, object: nil)
 		}
 	}
 

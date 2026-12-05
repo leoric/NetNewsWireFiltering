@@ -267,6 +267,10 @@ struct SidebarItemNode: Hashable, Sendable {
 			} else {
 				AppDefaults.selectedArticle = nil
 			}
+
+			if let oldValue, !isCurrentArticle(oldValue) {
+				hideArticleLeftBehindIfNeeded(oldValue)
+			}
 		}
 	}
 
@@ -926,6 +930,22 @@ struct SidebarItemNode: Hashable, Sendable {
 		}
 
 		queueFetchAndMergeArticles()
+	}
+
+	/// “Hide read articles automatically”: when the user moves on from an article while read articles
+	/// are hidden, make sure it’s read and then take it out of the timeline.
+	private func hideArticleLeftBehindIfNeeded(_ article: Article) {
+		guard AppDefaults.timelineHideReadArticlesAutomatically, isReadArticlesFiltered else {
+			return
+		}
+
+		if article.status.read {
+			removeArticlesHiddenByReadFilter(among: [article.articleID])
+		} else {
+			markArticles(Set([article]), statusKey: .read, flag: true) { [weak self] in
+				self?.removeArticlesHiddenByReadFilter(among: [article.articleID])
+			}
+		}
 	}
 
 	private func removeReadArticles(where isEligible: @escaping (Article) -> Bool) {
