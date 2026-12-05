@@ -1228,6 +1228,12 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 			}
 		}
 	}
+
+	/// Reload the timeline after `ArticleFilter` rules change.
+	/// fetchAndReplaceArticlesAsync is private to this file, so other files call this.
+	func reloadAfterArticleFilterChange() {
+		fetchAndReplaceArticlesAsync()
+	}
 }
 
 // MARK: - NSMenuDelegate
