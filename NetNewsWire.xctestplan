@@ -114,6 +114,13 @@
         "identifier" : "ArticleExtractorTests",
         "name" : "ArticleExtractorTests"
       }
+    },
+    {
+      "target" : {
+        "containerPath" : "container:Modules\/NewsBlur",
+        "identifier" : "NewsBlurTests",
+        "name" : "NewsBlurTests"
+      }
     }
   ],
   "version" : 1
