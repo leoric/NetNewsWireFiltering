@@ -1041,6 +1041,7 @@ private extension MainTimelineViewController {
 	}
 
 	func configureToolbar() {
+		markAllAsReadButton?.image = Assets.Images.markAllAsRead
 		if traitCollection.userInterfaceIdiom == .phone {
 			if #available(iOS 26, *) {
 				if let markAllAsRead = toolbarItems?.first {
