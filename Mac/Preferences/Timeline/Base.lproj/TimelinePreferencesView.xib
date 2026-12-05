@@ -10,6 +10,7 @@
                 <outlet property="timelineIconSizePopup" destination="tlP-fS-0p1" id="tlO-fS-0o1"/>
                 <outlet property="timelineIconsPopup" destination="tlP-fD-0p1" id="tlO-fD-0o1"/>
                 <outlet property="timelineFadeReadArticlesButton" destination="tlB-fR-0b1" id="tlO-fR-0o1"/>
+                <outlet property="timelineHideReadArticlesAutomaticallyButton" destination="tlB-hR-0b1" id="tlO-hR-0o1"/>
                 <outlet property="timelineFeedNameAndDateAboveTitleButton" destination="tlB-fA-0b1" id="tlO-fA-0o1"/>
                 <outlet property="timelineFullTitlesButton" destination="tlR-fT-0b1" id="tlO-fT-0o1"/>
                 <outlet property="timelineNumberOfLinesPopup" destination="tlP-nL-0p1" id="tlO-nL-0o1"/>
@@ -227,8 +228,18 @@
                                 <action selector="timelineFadeReadArticlesDidChange:" target="-2" id="tlA-fR-0a1"/>
                             </connections>
                         </button>
-                        <button verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="tlB-fA-0b1">
+                        <button verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="tlB-hR-0b1">
                             <rect key="frame" x="101" y="56" width="245" height="16"/>
+                            <buttonCell key="cell" type="check" title="Hide read articles automatically" bezelStyle="regularSquare" imagePosition="left" inset="2" id="tlB-hR-0c1">
+                                <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
+                                <font key="font" metaFont="system"/>
+                            </buttonCell>
+                            <connections>
+                                <action selector="timelineHideReadArticlesAutomaticallyDidChange:" target="-2" id="tlA-hR-0a1"/>
+                            </connections>
+                        </button>
+                        <button verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="tlB-fA-0b1">
+                            <rect key="frame" x="101" y="34" width="245" height="16"/>
                             <buttonCell key="cell" type="check" title="Feed name and date above title" bezelStyle="regularSquare" imagePosition="left" inset="2" id="tlB-fA-0c1">
                                 <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
                                 <font key="font" metaFont="system"/>
@@ -295,7 +306,10 @@
                         <constraint firstItem="tlB-fR-0b1" firstAttribute="top" secondItem="tlB-sP-0b1" secondAttribute="bottom" constant="6" id="cF1-Ly-Out"/>
                         <constraint firstItem="tlB-fR-0b1" firstAttribute="leading" secondItem="tlP-fD-0p1" secondAttribute="leading" id="cF2-Ly-Out"/>
                         <constraint firstAttribute="trailing" secondItem="tlB-fR-0b1" secondAttribute="trailing" id="cF3-Ly-Out"/>
-                        <constraint firstItem="tlB-fA-0b1" firstAttribute="top" secondItem="tlB-fR-0b1" secondAttribute="bottom" constant="6" id="cA1-Ly-Out"/>
+                        <constraint firstItem="tlB-hR-0b1" firstAttribute="top" secondItem="tlB-fR-0b1" secondAttribute="bottom" constant="6" id="cH1-Ly-Out"/>
+                        <constraint firstItem="tlB-hR-0b1" firstAttribute="leading" secondItem="tlP-fD-0p1" secondAttribute="leading" id="cH2-Ly-Out"/>
+                        <constraint firstAttribute="trailing" secondItem="tlB-hR-0b1" secondAttribute="trailing" id="cH3-Ly-Out"/>
+                        <constraint firstItem="tlB-fA-0b1" firstAttribute="top" secondItem="tlB-hR-0b1" secondAttribute="bottom" constant="6" id="cA1-Ly-Out"/>
                         <constraint firstItem="tlB-fA-0b1" firstAttribute="leading" secondItem="tlP-fD-0p1" secondAttribute="leading" id="cA2-Ly-Out"/>
                         <constraint firstAttribute="trailing" secondItem="tlB-fA-0b1" secondAttribute="trailing" id="cA3-Ly-Out"/>
                         <constraint firstItem="tlN-cL-0l1" firstAttribute="top" secondItem="tlB-fA-0b1" secondAttribute="bottom" constant="8" id="cN1-Ly-Out"/>

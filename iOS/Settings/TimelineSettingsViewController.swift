@@ -47,6 +47,7 @@ final class TimelineSettingsViewController: UICollectionViewController {
 		case rows
 		case numberOfLines
 		case fadeReadArticles
+		case hideReadArticlesAutomatically
 		case feedNameAndDateAboveTitle
 	}
 
@@ -109,6 +110,7 @@ final class TimelineSettingsViewController: UICollectionViewController {
 		NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineNumberOfLinesDidChange(_:)), name: .timelineNumberOfLinesDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineShowFullTitlesDidChange(_:)), name: .timelineShowFullTitlesDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineFadeReadArticlesDidChange(_:)), name: .timelineFadeReadArticlesDidChange, object: nil)
+		NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineHideReadArticlesAutomaticallyDidChange(_:)), name: .timelineHideReadArticlesAutomaticallyDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineFeedNameAndDateAboveTitleDidChange(_:)), name: .timelineFeedNameAndDateAboveTitleDidChange, object: nil)
 
 		configureCollectionView()
@@ -236,6 +238,10 @@ final class TimelineSettingsViewController: UICollectionViewController {
 	}
 
 	@objc func handleTimelineFadeReadArticlesDidChange(_ notification: Notification) {
+		reloadLayoutRowsAndPreviews()
+	}
+
+	@objc func handleTimelineHideReadArticlesAutomaticallyDidChange(_ notification: Notification) {
 		reloadLayoutRowsAndPreviews()
 	}
 
@@ -370,6 +376,11 @@ private extension TimelineSettingsViewController {
 			content.text = NSLocalizedString("Fade Read Articles", comment: "Timeline Layout: switch that fades read articles in the timeline")
 			configureSwitch(cell, isOn: AppDefaults.timelineFadeReadArticles) { isOn in
 				AppDefaults.timelineFadeReadArticles = isOn
+			}
+		case .hideReadArticlesAutomatically:
+			content.text = NSLocalizedString("Hide Read Articles Automatically", comment: "Timeline Layout: switch that removes a read article from the timeline when the user leaves it, while read articles are hidden")
+			configureSwitch(cell, isOn: AppDefaults.timelineHideReadArticlesAutomatically) { isOn in
+				AppDefaults.timelineHideReadArticlesAutomatically = isOn
 			}
 		case .feedNameAndDateAboveTitle:
 			content.text = NSLocalizedString("Feed Name and Date Above Title", comment: "Timeline Layout: switch that shows the feed name and date above the title in the timeline")

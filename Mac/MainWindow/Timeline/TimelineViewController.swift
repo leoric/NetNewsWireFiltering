@@ -69,6 +69,7 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 	var representedObjects: [AnyObject]? {
 		didSet {
 			if !representedObjectArraysAreEqual(oldValue, representedObjects) {
+				openedArticleKeys.removeAll()
 				seedReadFilterForFolders()
 				unreadCount = 0
 
@@ -297,6 +298,10 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 	}
 
 	private var previouslySelectedArticleKeys: [ArticleIdentityKey]?
+
+	/// The article that was selected — and so marked read — most recently.
+	/// Used by “Hide read articles automatically” to know which article the user has moved on from.
+	private var openedArticleKeys = Set<ArticleIdentityKey>()
 
 	private var oneSelectedArticle: Article? {
 		return selectedArticles.count == 1 ? selectedArticles.first : nil
@@ -1396,6 +1401,7 @@ extension TimelineViewController: NSTableViewDelegate {
 
 	func tableViewSelectionDidChange(_ notification: Notification) {
 		applyReadFadingToAvailableRows()
+		hideArticlesLeftBehindIfNeeded()
 
 		if selectedArticles.isEmpty {
 			selectionDidChange(nil)
@@ -1410,6 +1416,51 @@ extension TimelineViewController: NSTableViewDelegate {
 		}
 
 		selectionDidChange(selectedArticles)
+	}
+
+	/// “Hide read articles automatically”: when the read filter is on and the user moves off
+	/// an article they opened, make sure it’s read and then take it out of the timeline.
+	private func hideArticlesLeftBehindIfNeeded() {
+		let selectedKeys = Set(selectedArticles.map { ArticleIdentityKey($0) })
+		let leftKeys = openedArticleKeys.subtracting(selectedKeys)
+		// Only a single selection opens (and marks read) an article.
+		openedArticleKeys = selectedArticles.count == 1 ? selectedKeys : []
+
+		guard !leftKeys.isEmpty, AppDefaults.timelineHideReadArticlesAutomatically, isReadFiltered ?? false else {
+			return
+		}
+
+		let leftArticles = articles.filter { leftKeys.contains(ArticleIdentityKey($0)) }
+		let unreadLeftArticles = Set(leftArticles.filter { !$0.status.read })
+		if unreadLeftArticles.isEmpty {
+			DispatchQueue.main.async { [weak self] in
+				self?.removeReadArticles(withKeys: leftKeys)
+			}
+		} else {
+			// Marking read is asynchronous, so a fast key press can leave before it lands.
+			markArticles(unreadLeftArticles, statusKey: .read, flag: true) { [weak self] in
+				self?.removeReadArticles(withKeys: leftKeys)
+			}
+		}
+	}
+
+	/// Runs after the selection has settled — a refetch deselects and reselects — so anything
+	/// that’s selected again by now stays.
+	private func removeReadArticles(withKeys keys: Set<ArticleIdentityKey>) {
+		guard AppDefaults.timelineHideReadArticlesAutomatically, isReadFiltered ?? false else {
+			return
+		}
+		let selectedKeys = Set(selectedArticles.map { ArticleIdentityKey($0) })
+		let keysToRemove = keys.subtracting(selectedKeys)
+		let remainingArticles = articles.filter { article in
+			!(article.status.read && keysToRemove.contains(ArticleIdentityKey(article)))
+		}
+		guard remainingArticles.count != articles.count else {
+			return
+		}
+		performBlockAndRestoreSelection {
+			articles = remainingArticles
+		}
 	}
 
 	private func selectionDidChange(_ selectedArticles: ArticleArray?) {

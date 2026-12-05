@@ -757,6 +757,9 @@
     "Hide Read Articles" : {
       "comment" : "Command"
     },
+    "Hide Read Articles Automatically" : {
+      "comment" : "Timeline Layout: switch that removes a read article from the timeline when the user leaves it, while read articles are hidden"
+    },
     "Hide Read Feeds" : {
       "comment" : "Command"
     },
