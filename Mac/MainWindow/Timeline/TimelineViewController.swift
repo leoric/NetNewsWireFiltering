@@ -19,6 +19,8 @@ import RSWeb
 	func timelineRequestedFeedSelection(_: TimelineViewController, feed: Feed)
 	func timelineInvalidatedRestorationState(_: TimelineViewController)
 	func timelineRequestedSortChange(_: TimelineViewController, parameters: ArticleSortParameters)
+	func timelineNextSidebarItemWithUnreadArticles(_: TimelineViewController) -> SidebarItem?
+	func timelineRequestedSidebarItemSelection(_: TimelineViewController, sidebarItem: SidebarItem)
 }
 
 enum TimelineShowFeedName: Sendable {
@@ -72,6 +74,7 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 				openedArticleKeys.removeAll()
 				seedReadFilterForFolders()
 				unreadCount = 0
+				updateNextUnreadFooter()
 
 				selectionDidChange(nil)
 				if showsSearchResults {
@@ -123,6 +126,7 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 		didSet {
 			defer {
 				updateUnreadCount()
+				noteRowsScrolledPast()
 			}
 
 			if articles == oldValue {
@@ -278,6 +282,28 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 		}
 	}
 	private static let readArticleAlphaValue: CGFloat = 0.6
+	private var markReadBehavior = AppDefaults.markReadBehavior {
+		didSet {
+			tableView.scrollsPastLastRow = markReadOnScroll
+			if markReadBehavior != oldValue {
+				noteRowsScrolledPast()
+			}
+		}
+	}
+	private var markReadOnScroll: Bool {
+		markReadBehavior == .selectionAndScrolledPast
+	}
+	private var isLiveScrolling = false
+	/// Rows wholly above the visible area at the last check. Rows past this count are newly scrolled past.
+	private var rowCountScrolledPast = 0
+	private var articlesPendingMarkReadOnScroll = [Article]()
+	/// Marking waits for a pause in scrolling, so one Undo restores what one stretch of scrolling marked.
+	private static let markReadOnScrollDelay: TimeInterval = 0.5
+	private let nextUnreadFooterView = TimelineNextUnreadFooterView()
+	/// Shown in the footer after the last row. Nil hides the footer.
+	private var nextSidebarItemWithUnreadArticles: SidebarItem?
+	/// How much of a row must be under the toolbar or above it to count as scrolled past.
+	private static let scrolledPastFraction: CGFloat = 0.75
 
 	/// Two accounts can have articles with the same articleID — the same feed in On My Mac and iCloud, for instance.
 	private struct ArticleIdentityKey: Hashable {
@@ -323,6 +349,7 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 		showFullTitles = AppDefaults.timelineShowFullTitles
 		feedNameAndDateAboveTitle = AppDefaults.timelineFeedNameAndDateAboveTitle
 		fadesReadArticles = AppDefaults.timelineFadeReadArticles
+		markReadBehavior = AppDefaults.markReadBehavior
 		updateGridStyle()
 		thumbnailsDisplay = AppDefaults.timelineThumbnailsDisplay
 		updateCellAppearances()
@@ -335,6 +362,13 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 		tableView.rowHeightDelegate = self
 		tableView.style = .inset
 		tableView.gridColor = .separatorColor
+		nextUnreadFooterView.action = { [weak self] in
+			self?.selectNextSidebarItemWithUnreadArticles()
+		}
+		nextUnreadFooterView.returnFocus = { [weak self] in
+			self?.focusTableView()
+		}
+		updateNextUnreadFooterInstallation()
 
 		standardColumn = tableView.tableColumns.first
 		configureTableView(for: layout)
@@ -364,6 +398,13 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 			NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineShowFullTitlesDidChange(_:)), name: .timelineShowFullTitlesDidChange, object: nil)
 			NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineFeedNameAndDateAboveTitleDidChange(_:)), name: .timelineFeedNameAndDateAboveTitleDidChange, object: nil)
 			NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineFadeReadArticlesDidChange(_:)), name: .timelineFadeReadArticlesDidChange, object: nil)
+			NotificationCenter.default.addObserver(self, selector: #selector(handleMarkReadBehaviorDidChange(_:)), name: .markReadBehaviorDidChange, object: nil)
+			NotificationCenter.default.addObserver(self, selector: #selector(handleUnreadCountDidChange(_:)), name: .UnreadCountDidChange, object: nil)
+			if let scrollView = tableView.enclosingScrollView {
+				NotificationCenter.default.addObserver(self, selector: #selector(handleBoundsDidChange(_:)), name: NSView.boundsDidChangeNotification, object: scrollView.contentView)
+				NotificationCenter.default.addObserver(self, selector: #selector(handleWillStartLiveScroll(_:)), name: NSScrollView.willStartLiveScrollNotification, object: scrollView)
+				NotificationCenter.default.addObserver(self, selector: #selector(handleDidEndLiveScroll(_:)), name: NSScrollView.didEndLiveScrollNotification, object: scrollView)
+			}
 			didRegisterForNotifications = true
 		}
 
@@ -382,7 +423,32 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 	// MARK: - API
 
 	func markAllAsRead(completion: (() -> Void)? = nil) {
-		guard let undoManager = undoManager, let markReadCommand = MarkStatusCommand(initialArticles: articles, markingRead: true, undoManager: undoManager, completion: completion) else {
+		markAllAsReadInTimeline(articles, completion: completion)
+	}
+
+	// From the sidebar: clean up only when the marked objects are the ones the timeline is showing.
+	func markAllAsRead(_ articlesToMark: [Article], in objects: [AnyObject]) {
+		if representedObjectArraysAreEqual(objects, representedObjects) {
+			markAllAsReadInTimeline(articlesToMark)
+		} else if let undoManager, let markReadCommand = MarkStatusCommand(initialArticles: articlesToMark, markingRead: true, undoManager: undoManager) {
+			runCommand(markReadCommand)
+		}
+	}
+
+	// The marked articles are in the timeline. Remove them. Undo brings them back.
+	func markAllAsReadInTimeline(_ articlesToMark: [Article], completion: (() -> Void)? = nil) {
+		let articleIDs = Set(articlesToMark.articleIDs())
+		let markedRepresentedObjects = representedObjects
+
+		let didMark: (Bool) -> Void = { [weak self] markedAsRead in
+			if markedAsRead {
+				self?.removeArticlesHiddenByReadFilter(among: articleIDs, representedObjects: markedRepresentedObjects)
+			} else {
+				self?.restoreArticlesToTimeline()
+			}
+		}
+
+		guard let undoManager, let markReadCommand = MarkStatusCommand(initialArticles: articlesToMark, statusKey: .read, flag: true, undoManager: undoManager, completion: completion, didMark: didMark) else {
 			completion?()
 			return
 		}
@@ -544,6 +610,10 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 		}
 
 		let tableMaxIndex = tableView.numberOfRows - 1
+		// Down Arrow from the last row moves on to the Next button, when it’s showing.
+		if firstSelectedRow == tableMaxIndex, layout == .standard, nextUnreadFooterView.focusButton() {
+			return
+		}
 		let nextRowIndex = firstSelectedRow + 1
 		if nextRowIndex >= tableMaxIndex {
 			tableView.scrollTo(row: tableMaxIndex, extraHeight: 0)
@@ -662,30 +732,21 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 			return
 		}
 
-		guard let undoManager = undoManager, let markReadCommand = MarkStatusCommand(initialArticles: articlesToMark, markingRead: true, undoManager: undoManager) else {
-			return
-		}
-		runCommand(markReadCommand)
+		markAllAsReadInTimeline(articlesToMark)
 	}
 
 	func markAboveArticlesRead(_ selectedArticles: [Article]) {
 		guard let first = selectedArticles.first else { return }
 		let articlesToMark = articles.articlesAbove(article: first)
 		guard !articlesToMark.isEmpty else { return }
-		guard let undoManager = undoManager, let markReadCommand = MarkStatusCommand(initialArticles: articlesToMark, markingRead: true, undoManager: undoManager) else {
-			return
-		}
-		runCommand(markReadCommand)
+		markAllAsReadInTimeline(articlesToMark)
 	}
 
 	func markBelowArticlesRead(_ selectedArticles: [Article]) {
 		guard let last = selectedArticles.last else { return }
 		let articlesToMark = articles.articlesBelow(article: last)
 		guard !articlesToMark.isEmpty else { return }
-		guard let undoManager = undoManager, let markReadCommand = MarkStatusCommand(initialArticles: articlesToMark, markingRead: true, undoManager: undoManager) else {
-			return
-		}
-		runCommand(markReadCommand)
+		markAllAsReadInTimeline(articlesToMark)
 	}
 
 	// MARK: - Navigation
@@ -867,6 +928,34 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 
 	@objc func handleTimelineFadeReadArticlesDidChange(_ notification: Notification) {
 		fadesReadArticles = AppDefaults.timelineFadeReadArticles
+	}
+
+	@objc func handleMarkReadBehaviorDidChange(_ notification: Notification) {
+		markReadBehavior = AppDefaults.markReadBehavior
+	}
+
+	/// The sidebar updates on the same notification, so the footer waits until it has.
+	@objc func handleUnreadCountDidChange(_ notification: Notification) {
+		queueUpdateNextUnreadFooter()
+	}
+
+	@objc func handleBoundsDidChange(_ notification: Notification) {
+		guard markReadOnScroll else {
+			return
+		}
+		if isUserScrolling {
+			markRowsScrolledPastAsRead()
+		} else {
+			noteRowsScrolledPast()
+		}
+	}
+
+	@objc func handleWillStartLiveScroll(_ notification: Notification) {
+		isLiveScrolling = true
+	}
+
+	@objc func handleDidEndLiveScroll(_ notification: Notification) {
+		isLiveScrolling = false
 	}
 
 	@objc func handleTimelineIconSizeDidChange(_ notification: Notification) {
@@ -1410,7 +1499,7 @@ extension TimelineViewController: NSTableViewDelegate {
 
 		if selectedArticles.count == 1 {
 			let article = selectedArticles.first!
-			if !article.status.read {
+			if markReadBehavior != .manual, !article.status.read {
 				markArticles(Set([article]), statusKey: .read, flag: true)
 			}
 		}
@@ -1562,6 +1651,67 @@ extension TimelineViewController: NSTableViewDelegate {
 	}
 }
 
+// MARK: - Next Unread Footer
+
+private extension TimelineViewController {
+
+	func queueUpdateNextUnreadFooter() {
+		NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(updateNextUnreadFooterAfterDelay), object: nil)
+		perform(#selector(updateNextUnreadFooterAfterDelay), with: nil, afterDelay: 0)
+	}
+
+	@objc func updateNextUnreadFooterAfterDelay() {
+		updateNextUnreadFooter()
+	}
+
+	/// Only the standard layout has the footer.
+	func updateNextUnreadFooterInstallation() {
+		tableView.footerView = layout == .standard ? nextUnreadFooterView : nil
+		updateNextUnreadFooter()
+	}
+
+	/// The footer shows when another feed or folder has unread articles.
+	func updateNextUnreadFooter() {
+		guard isViewLoaded, layout == .standard else {
+			return
+		}
+		var sidebarItem: SidebarItem?
+		if let representedObjects, !representedObjects.isEmpty, let nextSidebarItem = delegate?.timelineNextSidebarItemWithUnreadArticles(self) {
+			let isCurrentTimeline = representedObjects.contains { ($0 as? SidebarItem)?.sidebarItemID == nextSidebarItem.sidebarItemID }
+			if !isCurrentTimeline {
+				sidebarItem = nextSidebarItem
+			}
+		}
+		nextSidebarItemWithUnreadArticles = sidebarItem
+
+		if let sidebarItem {
+			// No unread count — the sidebar, usually visible on Mac, already shows it.
+			let titleFormat = NSLocalizedString("Next: %@", comment: "Button after the last article: goes to the next feed or folder with unread articles")
+			nextUnreadFooterView.title = String(format: titleFormat, sidebarItem.nameForDisplay)
+		}
+		if sidebarItem == nil, nextUnreadFooterView.buttonHasKeyboardFocus {
+			focusTableView()
+		}
+		nextUnreadFooterView.isHidden = sidebarItem == nil
+		tableView.footerViewDidChange()
+	}
+
+	func selectNextSidebarItemWithUnreadArticles() {
+		guard let nextSidebarItemWithUnreadArticles else {
+			return
+		}
+		// Keyboard focus goes back to the timeline, which now shows the next feed or folder.
+		if nextUnreadFooterView.buttonHasKeyboardFocus {
+			focusTableView()
+		}
+		delegate?.timelineRequestedSidebarItemSelection(self, sidebarItem: nextSidebarItemWithUnreadArticles)
+	}
+
+	func focusTableView() {
+		tableView.window?.makeFirstResponder(tableView)
+	}
+}
+
 // MARK: - Private
 
 private extension TimelineViewController {
@@ -1578,6 +1728,73 @@ private extension TimelineViewController {
 		}
 		tableView.setFrameSize(NSSize(width: visibleWidth, height: tableView.frame.height))
 		tableView.sizeLastColumnToFit()
+	}
+
+	// MARK: - Mark Read on Scroll
+
+	/// Live scrolling covers trackpad gestures and the scroller. A mouse wheel scrolls without live scrolling.
+	/// Trackpad, scroller, mouse wheel, or keys the table handles, such as Page Down.
+	/// The keyboard delegate’s shortcuts are excluded — Next Unread, for instance, can load another timeline and scroll it.
+	var isUserScrolling: Bool {
+		isLiveScrolling || NSApp.currentEvent?.type == .scrollWheel || tableView.isHandlingKeyDown
+	}
+
+	/// Rows at least `scrolledPastFraction` under the toolbar or above it.
+	func numberOfRowsScrolledPast() -> Int {
+		let visibleTop = tableView.unobscuredTop
+		guard visibleTop > 0 else {
+			return 0
+		}
+		let rowsAbove = tableView.rows(in: NSRect(x: 0, y: 0, width: tableView.bounds.width, height: visibleTop))
+		var rowCount = NSMaxRange(rowsAbove)
+		if rowCount > 0 {
+			let lastRowRect = tableView.rect(ofRow: rowCount - 1)
+			if lastRowRect.minY + lastRowRect.height * Self.scrolledPastFraction > visibleTop {
+				rowCount -= 1
+			}
+		}
+		return rowCount
+	}
+
+	/// Records where the timeline is without marking anything — after a programmatic scroll or a change to the articles.
+	func noteRowsScrolledPast() {
+		guard markReadOnScroll else {
+			return
+		}
+		rowCountScrolledPast = numberOfRowsScrolledPast()
+	}
+
+	/// Marks rows scrolled past since the last check. Scrolling up marks nothing.
+	func markRowsScrolledPastAsRead() {
+		let rowCount = numberOfRowsScrolledPast()
+		defer {
+			rowCountScrolledPast = rowCount
+		}
+		guard rowCount > rowCountScrolledPast else {
+			return
+		}
+		for row in rowCountScrolledPast..<rowCount {
+			guard let article = articles.articleAtRow(row), !article.status.read else {
+				continue
+			}
+			if !articlesPendingMarkReadOnScroll.contains(article) {
+				articlesPendingMarkReadOnScroll.append(article)
+			}
+		}
+		guard !articlesPendingMarkReadOnScroll.isEmpty else {
+			return
+		}
+		NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(markPendingArticlesReadOnScroll), object: nil)
+		perform(#selector(markPendingArticlesReadOnScroll), with: nil, afterDelay: Self.markReadOnScrollDelay)
+	}
+
+	@objc func markPendingArticlesReadOnScroll() {
+		let articlesToMark = articlesPendingMarkReadOnScroll
+		articlesPendingMarkReadOnScroll.removeAll()
+		guard let undoManager, let markReadCommand = MarkStatusCommand(initialArticles: articlesToMark, markingRead: true, undoManager: undoManager) else {
+			return
+		}
+		runCommand(markReadCommand)
 	}
 
 	/// Returns true if it scrolled. Callers should skip further scrolling then,
@@ -1627,6 +1844,34 @@ private extension TimelineViewController {
 		}
 	}
 
+	// Marking one feed read shouldn’t make another feed’s already-read rows disappear.
+	// Selected articles stay, so the article view doesn’t lose what the user is reading.
+	func removeArticlesHiddenByReadFilter(among articleIDs: Set<String>, representedObjects markedRepresentedObjects: [AnyObject]?) {
+		// If the timeline moved on, it’s not the one the user acted on.
+		guard isReadFiltered == true, representedObjectArraysAreEqual(markedRepresentedObjects, representedObjects) else {
+			return
+		}
+
+		let selectedArticleKeys = Set(selectedArticles.map { ArticleIdentityKey($0) })
+		let remainingArticles = articles.filter { article in
+			!article.status.read || !articleIDs.contains(article.articleID) || selectedArticleKeys.contains(ArticleIdentityKey(article))
+		}
+		guard remainingArticles.count != articles.count else {
+			return
+		}
+		performBlockAndRestoreSelection {
+			articles = remainingArticles
+		}
+	}
+
+	// Cleanup dropped these articles, so fetching is the only way to get the rows back.
+	func restoreArticlesToTimeline() {
+		guard isReadFiltered == true else {
+			return
+		}
+		queueFetchAndMergeArticles()
+	}
+
 	func updateUnreadCount() {
 		var count = 0
 		for article in articles {
@@ -1645,6 +1890,7 @@ private extension TimelineViewController {
 			updateShowIcons()
 			tableView.reloadData()
 		}
+		updateNextUnreadFooterInstallation()
 		if tableView.selectedRow != -1 {
 			tableView.scrollRowToVisible(tableView.selectedRow)
 		}
@@ -1800,6 +2046,8 @@ private extension TimelineViewController {
 		let iconSize = AppDefaults.timelineIconSize
 		cellAppearance = TimelineCellAppearance(showIcon: false, textSize: textSize, iconSize: iconSize, numberOfLines: numberOfLines, showsFullTitles: showFullTitles, feedNameAndDateAboveTitle: feedNameAndDateAboveTitle, showsLargeThumbnails: thumbnailsDisplay == .large)
 		cellAppearanceWithIcon = TimelineCellAppearance(showIcon: true, textSize: textSize, iconSize: iconSize, numberOfLines: numberOfLines, showsFullTitles: showFullTitles, feedNameAndDateAboveTitle: feedNameAndDateAboveTitle, showsLargeThumbnails: thumbnailsDisplay == .large)
+		// The button’s leading edge lines up with the rows’ feed icons.
+		nextUnreadFooterView.setHorizontalInsets(leading: cellAppearance.boxLeftMargin, trailing: cellAppearance.cellPadding.right)
 	}
 
 	private func cellAppearanceSettingDidChange() {

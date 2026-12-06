@@ -86,7 +86,7 @@ struct SidebarItemNode: Hashable, Sendable {
 	private(set) var preSearchTimelineFeed: SidebarItem?
 	private var lastSearchString = ""
 	private var lastSearchScope: SearchScope?
-	private var isSearching: Bool = false
+	private(set) var isSearching: Bool = false
 	private var savedSearchArticles: ArticleArray?
 	private var savedSearchArticleIDs: Set<String>?
 	private var isRestoringState = false
@@ -1272,7 +1272,9 @@ struct SidebarItemNode: Hashable, Sendable {
 		mainTimelineViewController?.didPushArticleViewController = true
 
 		// Mark article as read before navigating to it, so the read status does not flash unread/read on display
-		markArticles(Set([article!]), statusKey: .read, flag: true)
+		if AppDefaults.markReadBehavior != .manual {
+			markArticles(Set([article!]), statusKey: .read, flag: true)
+		}
 
 		mainTimelineViewController?.updateArticleSelection(animations: animations)
 		articleViewController?.article = article
@@ -1315,6 +1317,8 @@ struct SidebarItemNode: Hashable, Sendable {
 	}
 
 	func endSearching() {
+		// Cleared first, so the restored timeline’s footer sees that searching has ended.
+		isSearching = false
 		if let oldTimelineFeed = preSearchTimelineFeed {
 			emptyTheTimeline()
 			timelineFeed = oldTimelineFeed
@@ -1329,7 +1333,6 @@ struct SidebarItemNode: Hashable, Sendable {
 		preSearchTimelineFeed = nil
 		savedSearchArticleIDs = nil
 		savedSearchArticles = nil
-		isSearching = false
 		selectArticle(nil)
 		mainTimelineViewController?.focus()
 	}
@@ -1408,6 +1411,14 @@ struct SidebarItemNode: Hashable, Sendable {
 
 		selectPrevUnreadFeedFetcher()
 		selectPrevUnreadArticleInTimeline()
+	}
+
+	/// The feed or folder that Next Unread would select after the current timeline, without selecting it.
+	func nextSidebarItemWithUnreadArticles() -> SidebarItem? {
+		guard let indexPath = indexPathOfNextUnreadFeed() else {
+			return nil
+		}
+		return nodeFor(indexPath)?.representedObject as? SidebarItem
 	}
 
 	func selectNextUnread() {
@@ -2472,6 +2483,18 @@ private extension SceneCoordinator {
 	}
 
 	func selectNextUnreadFeed(completion: @escaping () -> Void) {
+		guard let indexPath = indexPathOfNextUnreadFeed() else {
+			completion()
+			return
+		}
+		selectSidebarItem(indexPath: indexPath, animations: [.scroll, .navigation], deselectArticle: false) {
+			self.currentArticle = nil
+			completion()
+		}
+	}
+
+	/// Searches from the row after the current feed, then wraps around to the top.
+	func indexPathOfNextUnreadFeed() -> IndexPath? {
 
 		let indexPath: IndexPath = {
 			if currentFeedIndexPath == nil {
@@ -2497,19 +2520,10 @@ private extension SceneCoordinator {
 			}
 		}()
 
-		selectNextUnreadFeed(startingWith: nextIndexPath) { found in
-			if !found {
-				self.selectNextUnreadFeed(startingWith: IndexPath(row: 0, section: 0)) { _ in
-					completion()
-				}
-			} else {
-				completion()
-			}
-		}
-
+		return indexPathOfUnreadFeed(startingWith: nextIndexPath) ?? indexPathOfUnreadFeed(startingWith: IndexPath(row: 0, section: 0))
 	}
 
-	func selectNextUnreadFeed(startingWith indexPath: IndexPath, completion: @escaping (Bool) -> Void) {
+	func indexPathOfUnreadFeed(startingWith indexPath: IndexPath) -> IndexPath? {
 		let snapshot = mainFeedCollectionViewController.currentSidebarSnapshot
 		let numberOfSections = snapshot.numberOfSections
 
@@ -2529,8 +2543,7 @@ private extension SceneCoordinator {
 				let nextIndexPath = IndexPath(row: j, section: i)
 				guard let node = nodeFor(nextIndexPath), let unreadCountProvider = node.representedObject as? UnreadCountProvider else {
 					assertionFailure()
-					completion(false)
-					return
+					return nil
 				}
 
 				if isExpanded(node) {
@@ -2538,18 +2551,14 @@ private extension SceneCoordinator {
 				}
 
 				if unreadCountProvider.unreadCount > 0 {
-					selectSidebarItem(indexPath: nextIndexPath, animations: [.scroll, .navigation], deselectArticle: false) {
-						self.currentArticle = nil
-						completion(true)
-					}
-					return
+					return nextIndexPath
 				}
 
 			}
 
 		}
 
-		completion(false)
+		return nil
 
 	}
 

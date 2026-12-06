@@ -759,6 +759,10 @@ extension MainWindowController: SidebarDelegate {
 		Self.logger.debug("MainWindowController: sidebarInvalidatedRestorationState")
 		invalidateRestorableState()
 	}
+
+	func sidebar(_: SidebarViewController, markAllAsRead articles: [Article], in objects: [AnyObject]) {
+		regularTimelineViewController?.markAllAsRead(articles, in: objects)
+	}
 }
 
 // MARK: - TimelineContainerViewControllerDelegate
@@ -801,6 +805,14 @@ extension MainWindowController: TimelineContainerViewControllerDelegate {
 
 	func timelineInvalidatedRestorationState(_: TimelineContainerViewController) {
 		invalidateRestorableState()
+	}
+
+	func timelineNextSidebarItemWithUnreadArticles(_: TimelineContainerViewController) -> SidebarItem? {
+		sidebarViewController?.nextSidebarItemWithUnreadArticles(wrappingToTop: true)
+	}
+
+	func timelineRequestedSidebarItemSelection(_: TimelineContainerViewController, sidebarItem: SidebarItem) {
+		sidebarViewController?.selectFeed(sidebarItem)
 	}
 
 }
