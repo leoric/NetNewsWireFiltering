@@ -1246,9 +1246,11 @@ struct SidebarItemNode: Hashable, Sendable {
 	}
 
 	func selectArticle(_ article: Article?, animations: Animations = [], isShowingExtractedArticle: Bool? = nil, articleWindowScrollY: Int? = nil) {
-		guard article != currentArticle else {
-			reportIgnoredSelection(of: article)
+		guard article != currentArticle || isReselectingHiddenArticle(article) else {
 			return
+		}
+		if article == currentArticle {
+			reportReselectedHiddenArticle(article)
 		}
 
 		currentArticle = article
@@ -1283,17 +1285,23 @@ struct SidebarItemNode: Hashable, Sendable {
 		}
 	}
 
-	/// Selecting the current article while the article view isn’t showing does nothing, which is never expected.
+	/// Selecting the current article while the article view isn’t showing should show it again.
 	/// <https://github.com/Ranchero-Software/NetNewsWire/issues/5516>
-	private func reportIgnoredSelection(of article: Article?) {
-		guard let article, isRootSplitCollapsed, !isArticleViewControllerShowing else {
+	private func isReselectingHiddenArticle(_ article: Article?) -> Bool {
+		article != nil && isRootSplitCollapsed && !isArticleViewControllerShowing
+	}
+
+	/// The current article should have been cleared on returning to the timeline, so log the state for diagnosis.
+	/// <https://github.com/Ranchero-Software/NetNewsWire/issues/5516>
+	private func reportReselectedHiddenArticle(_ article: Article?, fileName: String = #fileID, functionName: String = #function, lineNumber: Int = #line) {
+		guard let article else {
 			return
 		}
 
 		let selectedItemCount = mainTimelineViewController?.collectionView?.indexPathsForSelectedItems?.count ?? 0
 		let navigationStackDepth = mainTimelineViewController?.navigationController?.viewControllers.count ?? 0
 		let message = """
-		Selection ignored because the article is already the current article.
+		Reselected the current article while the article view was hidden. Showing it again.
 		Article: \(article.title ?? "(no title)") [\(article.articleID)]
 		Feed: \(article.feed?.nameForDisplay ?? "(unknown)")
 		Timeline: \(timelineFeed?.nameForDisplay ?? "(none)")
@@ -1303,7 +1311,7 @@ struct SidebarItemNode: Hashable, Sendable {
 		Navigation stack depth: \(navigationStackDepth)
 		Selected item count: \(selectedItemCount)
 		"""
-		let userInfo = ErrorLogUserInfoKey.userInfo(sourceName: "Timeline", sourceID: 102, operation: "Selecting article", errorMessage: message)
+		let userInfo = ErrorLogUserInfoKey.userInfo(sourceName: "Timeline", sourceID: 102, operation: "Selecting article", errorMessage: message, fileName: fileName, functionName: functionName, lineNumber: lineNumber)
 		NotificationCenter.default.post(name: .appDidEncounterError, object: nil, userInfo: userInfo)
 	}
 
