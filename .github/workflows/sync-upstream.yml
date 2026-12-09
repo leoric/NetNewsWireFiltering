@@ -69,19 +69,27 @@ jobs:
             echo "Conflicting files:"
             sed 's/^/  - /' conflicts.txt
             echo
-            echo "To resolve locally:"
-            echo "  git remote add upstream https://github.com/${UPSTREAM_REPO}.git   # once"
-            echo "  git fetch upstream"
-            echo "  git checkout ${GITHUB_REF_NAME}"
-            echo "  git merge upstream/${UPSTREAM_BRANCH}"
-            echo "  # fix conflicts, then:"
-            echo "  git commit && git push"
-            echo
             echo "Workflow run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
             echo
             echo "This check runs daily, so you'll be emailed again until the conflict is resolved."
           } > conflict-report.txt
 
+      - name: Upload conflict report
+        if: always() && steps.merge.outputs.result == 'conflict'
+        uses: actions/upload-artifact@v4
+        with:
+          name: conflict-report
+          path: conflict-report.txt
+          if-no-files-found: error
+
+      - name: Show conflict report in job summary
+        if: always() && steps.merge.outputs.result == 'conflict'
+        run: |
+          echo "### Upstream Merge Conflicts" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          cat conflict-report.txt >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          
       - name: Email conflict notification
         if: steps.merge.outputs.result == 'conflict'
         uses: dawidd6/action-send-mail@v6
