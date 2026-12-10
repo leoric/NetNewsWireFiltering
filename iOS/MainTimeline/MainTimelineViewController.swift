@@ -861,6 +861,48 @@ extension MainTimelineViewController {
 	func splitViewStateDidChange() {
 		updateVisibleCellConfigurations()
 	}
+
+	/// Showing or hiding the sidebar changes the timeline’s leading inset, so the list layout
+	/// goes back to estimated heights for rows that aren’t on screen. The content offset stays
+	/// the same, so a long timeline jumps. Keep the selected row, or else the top visible row,
+	/// where it was.
+	func preserveScrollPosition(alongside transitionCoordinator: UIViewControllerTransitionCoordinator?) {
+		guard isViewLoaded, let collectionView, let dataSource else {
+			return
+		}
+		let visibleBounds = collectionView.bounds.inset(by: collectionView.adjustedContentInset)
+		let indexPaths = (collectionView.indexPathsForSelectedItems ?? []) + collectionView.indexPathsForVisibleItems.sorted()
+		guard let indexPath = indexPaths.first(where: { collectionView.layoutAttributesForItem(at: $0)?.frame.intersects(visibleBounds) == true }),
+			  let article = dataSource.itemIdentifier(for: indexPath),
+			  let frame = collectionView.layoutAttributesForItem(at: indexPath)?.frame else {
+			return
+		}
+		let distanceFromTop = frame.minY - visibleBounds.minY
+		if let transitionCoordinator {
+			transitionCoordinator.animate(alongsideTransition: { [weak self] _ in
+				self?.scrollArticle(article, toDistanceFromTop: distanceFromTop)
+			}, completion: { [weak self] _ in
+				self?.scrollArticle(article, toDistanceFromTop: distanceFromTop)
+			})
+		} else {
+			DispatchQueue.main.async { [weak self] in
+				self?.scrollArticle(article, toDistanceFromTop: distanceFromTop)
+			}
+		}
+	}
+
+	private func scrollArticle(_ article: Article, toDistanceFromTop distanceFromTop: CGFloat) {
+		guard let collectionView, let indexPath = dataSource?.indexPath(for: article) else {
+			return
+		}
+		collectionView.layoutIfNeeded()
+		guard let frame = collectionView.layoutAttributesForItem(at: indexPath)?.frame else {
+			return
+		}
+		let insets = collectionView.adjustedContentInset
+		let maxOffsetY = max(-insets.top, collectionView.contentSize.height + insets.bottom - collectionView.bounds.height)
+		collectionView.contentOffset.y = min(max(frame.minY - distanceFromTop - insets.top, -insets.top), maxOffsetY)
+	}
 }
 
 // MARK: Private API
@@ -1282,7 +1324,16 @@ private extension MainTimelineViewController {
 		defer {
 			rowCountScrolledPast = rowCount
 		}
-		guard rowCount > rowCountScrolledPast, let dataSource else {
+		guard rowCount != rowCountScrolledPast, let dataSource else {
+			return
+		}
+		guard rowCount > rowCountScrolledPast else {
+			// Rows scrolled back into view before marking stay unread.
+			for item in rowCount..<rowCountScrolledPast {
+				if let article = dataSource.itemIdentifier(for: IndexPath(item: item, section: 0)) {
+					articlesPendingMarkReadOnScroll.removeAll { $0 == article }
+				}
+			}
 			return
 		}
 		for item in rowCountScrolledPast..<rowCount {
@@ -1301,6 +1352,11 @@ private extension MainTimelineViewController {
 	}
 
 	@objc func markPendingArticlesReadOnScroll() {
+		// While a finger is down, rows scrolled past can still come back into view.
+		if collectionView?.isTracking == true {
+			perform(#selector(markPendingArticlesReadOnScroll), with: nil, afterDelay: Self.markReadOnScrollDelay)
+			return
+		}
 		let articlesToMark = articlesPendingMarkReadOnScroll
 		articlesPendingMarkReadOnScroll.removeAll()
 		coordinator?.markAllAsRead(articlesToMark)
@@ -1318,7 +1374,7 @@ private extension MainTimelineViewController {
 		}
 		var sidebarItem: SidebarItem?
 		// Search results aren’t a feed or folder to move on from.
-		if let coordinator, !coordinator.isSearching, let nextSidebarItem = coordinator.nextSidebarItemWithUnreadArticles(), nextSidebarItem.sidebarItemID != timelineFeed?.sidebarItemID {
+		if AppDefaults.timelineShowNextFeedButton, let coordinator, !coordinator.isSearching, let nextSidebarItem = coordinator.nextSidebarItemWithUnreadArticles(), nextSidebarItem.sidebarItemID != timelineFeed?.sidebarItemID {
 			sidebarItem = nextSidebarItem
 		}
 		nextSidebarItemWithUnreadArticles = sidebarItem
@@ -1443,7 +1499,6 @@ private extension MainTimelineViewController {
 // MARK: - Notifications API
 private extension MainTimelineViewController {
 	@objc dynamic func unreadCountDidChange(_ notification: Notification) {
-		Self.logger.debug("MainTimelineViewController: unreadCountDidChange")
 		queueUpdateUI()
 	}
 
