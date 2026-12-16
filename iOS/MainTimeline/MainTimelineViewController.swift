@@ -29,8 +29,8 @@ final class MainTimelineViewController: UIViewController, UndoableCommandRunner 
 	private var markReadBehavior = AppDefaults.markReadBehavior {
 		didSet {
 			if markReadBehavior != oldValue {
-				updateNextUnreadFooter()
-				invalidateLayoutForNextUnreadFooter()
+				updateVisibleScrollPastFooters()
+				invalidateScrollPastFooterSize()
 				noteRowsScrolledPast()
 			}
 		}
@@ -38,19 +38,8 @@ final class MainTimelineViewController: UIViewController, UndoableCommandRunner 
 	/// Rows under the navigation bar or above it at the last check. Rows past this count are newly scrolled past.
 	private var rowCountScrolledPast = 0
 	private var articlesPendingMarkReadOnScroll = [Article]()
-	/// Shown in the footer after the last row. Nil hides the footer’s button.
-	private var nextSidebarItemWithUnreadArticles: SidebarItem?
-	/// Down Arrow from the last article moves keyboard focus to the footer’s button, shown with a focus ring.
-	private var isNextUnreadButtonFocused = false {
-		didSet {
-			if isNextUnreadButtonFocused != oldValue {
-				updateVisibleNextUnreadFooters()
-				updateVisibleCellConfigurations()
-			}
-		}
-	}
 	/// When marking read on scroll, the footer after the last row is as tall as the area between the navigation bar and the toolbar, so every row can scroll under the navigation bar.
-	private var scrolledPastFooterHeight: CGFloat = 0
+	private var scrollPastFooterHeight: CGFloat = 0
 	/// The article whose row was just swiped to change its status.
 	private var swipedArticleID: String?
 	private lazy var feedTapGestureRecognizer = UITapGestureRecognizer(target: self, action: #selector(showFeedInspector(_:)))
@@ -169,29 +158,13 @@ final class MainTimelineViewController: UIViewController, UndoableCommandRunner 
 		// the WKWebViews built in hardware keyboard shortcuts, specifically the up and down arrow keys.
 		guard let current = UIResponder.currentFirstResponder, !(current is ArticleWebView) else { return nil }
 
-		guard isNextUnreadButtonFocused else {
-			return keyboardManager.keyCommands
-		}
-		// While the Next button has focus, its keys replace the commands that use the same keys.
-		let buttonKeyCommands = nextUnreadButtonKeyCommands
-		let buttonInputs = Set(buttonKeyCommands.compactMap { $0.input })
-		let otherKeyCommands = keyboardManager.keyCommands.filter { keyCommand in
-			guard let input = keyCommand.input else {
-				return true
-			}
-			return !(keyCommand.modifierFlags.isEmpty && buttonInputs.contains(input))
-		}
-		return buttonKeyCommands + otherKeyCommands
+		return keyboardManager.keyCommands
 	}
 	override var canBecomeFirstResponder: Bool {
 		true
 	}
 
-	/// The selected row is accent-colored only while the timeline has keyboard focus — first responder, without the Next button focused.
-	var showsActiveSelection: Bool {
-		isFirstResponder && !isNextUnreadButtonFocused
-	}
-
+	// The selected row is accent-colored only while the timeline is first responder.
 	@discardableResult override func becomeFirstResponder() -> Bool {
 		let didBecomeFirstResponder = super.becomeFirstResponder()
 		updateVisibleCellConfigurations()
@@ -273,7 +246,7 @@ final class MainTimelineViewController: UIViewController, UndoableCommandRunner 
 	override func viewDidLayoutSubviews() {
 		super.viewDidLayoutSubviews()
 		updateToolbarProgressView()
-		updateNextUnreadFooterHeight()
+		updateScrollPastFooterHeight()
 		coordinator?.timelineDidLayout()
 	}
 
@@ -389,12 +362,8 @@ final class MainTimelineViewController: UIViewController, UndoableCommandRunner 
 		guard isViewLoaded else {
 			return
 		}
-		if resetScroll {
-			isNextUnreadButtonFocused = false
-		}
 		resetUI(resetScroll: resetScroll)
 		restoreSelectionIfNecessary(adjustScroll: false)
-		updateNextUnreadFooter()
 		noteRowsScrolledPast()
 	}
 
@@ -411,7 +380,6 @@ final class MainTimelineViewController: UIViewController, UndoableCommandRunner 
 		guard isViewLoaded, let collectionView, let dataSource else {
 			return
 		}
-		isNextUnreadButtonFocused = false
 
 		if let article = currentArticle,
 		   let indexPath = dataSource.indexPath(for: article), let indexPaths = collectionView.indexPathsForSelectedItems {
@@ -434,7 +402,6 @@ final class MainTimelineViewController: UIViewController, UndoableCommandRunner 
 		Self.logger.debug("MainTimelineViewController: updateUI")
 
 		updateToolbar()
-		updateNextUnreadFooter()
 	}
 
 	func hideSearch(completion: (() -> Void)? = nil) {
@@ -547,33 +514,12 @@ final class MainTimelineViewController: UIViewController, UndoableCommandRunner 
 
 	@objc func selectNextUp(_ sender: Any?) {
 		assert(coordinator != nil)
-		if isNextUnreadButtonFocused {
-			isNextUnreadButtonFocused = false
-			return
-		}
 		coordinator?.selectPrevArticle()
 	}
 
 	@objc func selectNextDown(_ sender: Any?) {
 		assert(coordinator != nil)
-		guard let coordinator else {
-			return
-		}
-		// Down Arrow from the last article moves on to the Next button, when it’s showing.
-		if coordinator.currentArticle != nil, !coordinator.isNextArticleAvailable, nextSidebarItemWithUnreadArticles != nil {
-			isNextUnreadButtonFocused = true
-			scrollNextUnreadButtonToVisible()
-			return
-		}
-		coordinator.selectNextArticle()
-	}
-
-	@objc func activateNextUnreadButton(_ sender: Any?) {
-		selectNextSidebarItemWithUnreadArticles()
-	}
-
-	@objc func unfocusNextUnreadButton(_ sender: Any?) {
-		isNextUnreadButtonFocused = false
+		coordinator?.selectNextArticle()
 	}
 
 	@objc func navigateToSidebar(_ sender: Any?) {
@@ -667,7 +613,7 @@ extension MainTimelineViewController: UICollectionViewDelegate {
 
 	/// The navigation bar’s and toolbar’s heights can change.
 	func scrollViewDidChangeAdjustedContentInset(_ scrollView: UIScrollView) {
-		updateNextUnreadFooterHeight()
+		updateScrollPastFooterHeight()
 	}
 
 	func scrollViewDidScroll(_ scrollView: UIScrollView) {
@@ -928,7 +874,6 @@ private extension MainTimelineViewController {
 		NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineThumbnailsDisplayDidChange(_:)), name: .timelineThumbnailsDisplayDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineFadeReadArticlesDidChange(_:)), name: .timelineFadeReadArticlesDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleMarkReadBehaviorDidChange(_:)), name: .markReadBehaviorDidChange, object: nil)
-		NotificationCenter.default.addObserver(self, selector: #selector(handleUnreadCountDisplaySettingDidChange(_:)), name: .unreadCountDisplaySettingDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineFeedNameAndDateAboveTitleDidChange(_:)), name: .timelineFeedNameAndDateAboveTitleDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineShowFullTitlesDidChange(_:)), name: .timelineShowFullTitlesDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleThumbnailDidBecomeAvailable(_:)), name: .thumbnailDidBecomeAvailable, object: nil)
@@ -1153,11 +1098,11 @@ private extension MainTimelineViewController {
 				return cell
 			})
 		// UIKit requires creating the registration before the provider runs, not inside it.
-		let nextUnreadFooterRegistration = UICollectionView.SupplementaryRegistration<MainTimelineNextUnreadFooterView>(elementKind: UICollectionView.elementKindSectionFooter) { [weak self] footerView, _, _ in
-			self?.configureNextUnreadFooter(footerView)
+		let scrollPastFooterRegistration = UICollectionView.SupplementaryRegistration<MainTimelineScrollPastFooterView>(elementKind: UICollectionView.elementKindSectionFooter) { [weak self] footerView, _, _ in
+			self?.configureScrollPastFooter(footerView)
 		}
 		dataSource.supplementaryViewProvider = { collectionView, _, indexPath in
-			collectionView.dequeueConfiguredReusableSupplementary(using: nextUnreadFooterRegistration, for: indexPath)
+			collectionView.dequeueConfiguredReusableSupplementary(using: scrollPastFooterRegistration, for: indexPath)
 		}
 
 		return dataSource
@@ -1279,7 +1224,6 @@ private extension MainTimelineViewController {
 
 		dataSource.apply(snapshot, animatingDifferences: animated) { [weak self] in
 			self?.restoreSelectionIfNecessary(adjustScroll: false)
-			self?.updateNextUnreadFooter()
 			self?.noteRowsScrolledPast()
 			completion?()
 		}
@@ -1363,116 +1307,47 @@ private extension MainTimelineViewController {
 	}
 }
 
-// MARK: - Next Unread Footer
+// MARK: - Scroll Past Footer
 
 private extension MainTimelineViewController {
 
-	/// The footer’s button shows when another feed or folder has unread articles.
-	func updateNextUnreadFooter() {
-		guard isViewLoaded else {
-			return
-		}
-		var sidebarItem: SidebarItem?
-		// Search results aren’t a feed or folder to move on from.
-		if AppDefaults.timelineShowNextFeedButton, let coordinator, !coordinator.isSearching, let nextSidebarItem = coordinator.nextSidebarItemWithUnreadArticles(), nextSidebarItem.sidebarItemID != timelineFeed?.sidebarItemID {
-			sidebarItem = nextSidebarItem
-		}
-		nextSidebarItemWithUnreadArticles = sidebarItem
-		if sidebarItem == nil {
-			isNextUnreadButtonFocused = false
-		}
-		updateVisibleNextUnreadFooters()
+	func configureScrollPastFooter(_ footerView: MainTimelineScrollPastFooterView) {
+		footerView.height = markReadBehavior == .selectionAndScrolledPast ? scrollPastFooterHeight : 0
 	}
 
-	func updateVisibleNextUnreadFooters() {
+	func updateVisibleScrollPastFooters() {
 		guard isViewLoaded, let collectionView else {
 			return
 		}
-		for case let footerView as MainTimelineNextUnreadFooterView in collectionView.visibleSupplementaryViews(ofKind: UICollectionView.elementKindSectionFooter) {
-			configureNextUnreadFooter(footerView)
-		}
-	}
-
-	var nextUnreadButtonKeyCommands: [UIKeyCommand] {
-		let activateTitle = NSLocalizedString("Go to Next Feed or Folder", comment: "Keyboard command: activates the Next button after the last article")
-		let unfocusTitle = NSLocalizedString("Back to Articles", comment: "Keyboard command: moves keyboard focus from the Next button back to the articles")
-		let activateInputs = ["\r", " "]
-		var keyCommands = activateInputs.map { KeyboardManager.createKeyCommand(title: activateTitle, action: "activateNextUnreadButton:", input: $0, modifiers: []) }
-		keyCommands.append(KeyboardManager.createKeyCommand(title: unfocusTitle, action: "unfocusNextUnreadButton:", input: UIKeyCommand.inputEscape, modifiers: []))
-		return keyCommands
-	}
-
-	/// The footer can be a screen tall when marking read on scroll, so this scrolls to the button at its top.
-	func scrollNextUnreadButtonToVisible() {
-		guard let collectionView, collectionView.numberOfSections > 0, let attributes = collectionView.layoutAttributesForSupplementaryElement(ofKind: UICollectionView.elementKindSectionFooter, at: IndexPath(item: 0, section: 0)) else {
-			return
-		}
-		collectionView.scrollRectToVisible(CGRect(x: attributes.frame.minX, y: attributes.frame.minY, width: attributes.frame.width, height: 1), animated: false)
-		collectionView.layoutIfNeeded()
-		for case let footerView as MainTimelineNextUnreadFooterView in collectionView.visibleSupplementaryViews(ofKind: UICollectionView.elementKindSectionFooter) {
-			collectionView.scrollRectToVisible(footerView.convert(footerView.buttonFrame, to: collectionView), animated: true)
-		}
-	}
-
-	/// The footer’s height depends on the Mark as Read setting.
-	func invalidateLayoutForNextUnreadFooter() {
-		guard isViewLoaded, let collectionView else {
-			return
-		}
-		collectionView.collectionViewLayout.invalidateLayout()
-	}
-
-	func configureNextUnreadFooter(_ footerView: MainTimelineNextUnreadFooterView) {
-		footerView.minimumHeight = markReadBehavior == .selectionAndScrolledPast ? scrolledPastFooterHeight : 0
-		footerView.showsKeyboardFocus = isNextUnreadButtonFocused
-		// “12 unread” only when unread counts are shown as numbers.
-		let showUnreadCount = AppDefaults.unreadCountDisplay == .count
-		guard let sidebarItem = nextSidebarItemWithUnreadArticles else {
-			footerView.configureHidden(showSubtitle: showUnreadCount)
-			return
-		}
-		let titleFormat = NSLocalizedString("Next: %@", comment: "Button after the last article: goes to the next feed or folder with unread articles")
-		let subtitle = showUnreadCount ? AppDefaults.unreadCountDisplay.accessibilityText(for: sidebarItem.unreadCount) : nil
-		footerView.configure(title: String(format: titleFormat, sidebarItem.nameForDisplay), subtitle: subtitle)
-		footerView.action = { [weak self] in
-			self?.selectNextSidebarItemWithUnreadArticles()
+		for case let footerView as MainTimelineScrollPastFooterView in collectionView.visibleSupplementaryViews(ofKind: UICollectionView.elementKindSectionFooter) {
+			configureScrollPastFooter(footerView)
 		}
 	}
 
 	/// Resizes the footer when the space between the navigation bar and the toolbar changes, as on rotation.
-	func updateNextUnreadFooterHeight() {
+	func updateScrollPastFooterHeight() {
 		guard let collectionView else {
 			return
 		}
 		let height = max(0, collectionView.bounds.height - collectionView.adjustedContentInset.top - collectionView.adjustedContentInset.bottom)
-		guard height != scrolledPastFooterHeight else {
+		guard height != scrollPastFooterHeight else {
 			return
 		}
-		scrolledPastFooterHeight = height
-		guard markReadBehavior == .selectionAndScrolledPast, collectionView.numberOfSections > 0 else {
+		scrollPastFooterHeight = height
+		guard markReadBehavior == .selectionAndScrolledPast else {
 			return
 		}
-		for case let footerView as MainTimelineNextUnreadFooterView in collectionView.visibleSupplementaryViews(ofKind: UICollectionView.elementKindSectionFooter) {
-			footerView.minimumHeight = height
-		}
-		invalidateNextUnreadFooterSize()
+		updateVisibleScrollPastFooters()
+		invalidateScrollPastFooterSize()
 	}
 
-	func invalidateNextUnreadFooterSize() {
-		guard let collectionView, collectionView.numberOfSections > 0 else {
+	func invalidateScrollPastFooterSize() {
+		guard isViewLoaded, let collectionView, collectionView.numberOfSections > 0 else {
 			return
 		}
 		let context = UICollectionViewLayoutInvalidationContext()
 		context.invalidateSupplementaryElements(ofKind: UICollectionView.elementKindSectionFooter, at: [IndexPath(item: 0, section: 0)])
 		collectionView.collectionViewLayout.invalidateLayout(with: context)
-	}
-
-	func selectNextSidebarItemWithUnreadArticles() {
-		guard let sidebarItem = nextSidebarItemWithUnreadArticles else {
-			return
-		}
-		isNextUnreadButtonFocused = false
-		coordinator?.selectFeed(sidebarItem, animations: [.navigation, .scroll])
 	}
 }
 
@@ -1569,12 +1444,6 @@ private extension MainTimelineViewController {
 
 	@objc func handleMarkReadBehaviorDidChange(_ notification: Notification) {
 		markReadBehavior = AppDefaults.markReadBehavior
-	}
-
-	/// The footer’s height depends on whether it shows an unread count.
-	@objc func handleUnreadCountDisplaySettingDidChange(_ notification: Notification) {
-		updateNextUnreadFooter()
-		invalidateNextUnreadFooterSize()
 	}
 
 	@objc func handleTimelineThumbnailsDisplayDidChange(_ notification: Notification) {
