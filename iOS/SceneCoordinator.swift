@@ -293,7 +293,7 @@ struct SidebarItemNode: Hashable, Sendable {
 		guard let article = currentArticle else {
 			return nil
 		}
-		return articles.firstIndex(of: article)
+		return articles.row(for: article)
 	}
 
 	var isTimelineUnreadAvailable: Bool {
@@ -1419,14 +1419,14 @@ struct SidebarItemNode: Hashable, Sendable {
 	}
 
 	func findPrevArticle(_ article: Article) -> Article? {
-		guard let index = articles.firstIndex(of: article), index > 0 else {
+		guard let index = articles.row(for: article), index > 0 else {
 			return nil
 		}
 		return articles[index - 1]
 	}
 
 	func findNextArticle(_ article: Article) -> Article? {
-		guard let index = articles.firstIndex(of: article), index + 1 != articles.count else {
+		guard let index = articles.row(for: article), index + 1 != articles.count else {
 			return nil
 		}
 		return articles[index + 1]
@@ -2013,12 +2013,13 @@ extension SceneCoordinator: UINavigationControllerDelegate {
 			mainTimelineViewController?.updateArticleSelection(animations: [.scroll, .select, .navigation])
 			activityManager.invalidateReading()
 
-			// Restore any bars hidden by the article controller. Use the sidebar’s navigation
-			// controller: the timeline’s own is nested inside it, and its bar must stay hidden.
+			// Restore any bars hidden by the article controller. The navigation bar on screen is the
+			// sidebar’s: the timeline’s own is nested inside it, and its bar must stay hidden.
+			// The toolbar on screen is the timeline’s own.
 			showStatusBar()
 			let collapsedNavigationController = mainFeedCollectionViewController?.navigationController ?? navigationController
 			collapsedNavigationController.setNavigationBarHidden(false, animated: true)
-			collapsedNavigationController.setToolbarHidden(false, animated: true)
+			navigationController.setToolbarHidden(false, animated: true)
 			return
 		}
 	}

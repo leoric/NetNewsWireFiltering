@@ -1,15 +1,15 @@
 # NetNewsWire Status
 
-Current milestone: NetNewsWire 7.1.3 on main
-https://github.com/Ranchero-Software/NetNewsWire/milestone/74
+Current milestone: NetNewsWire 7.4.1 on main
+https://github.com/Ranchero-Software/NetNewsWire/milestone/80
 
 ## iOS
 
-iOS shipping: 7.3.1 (7244)
+iOS shipping: 7.4 (7252)
 https://github.com/Ranchero-Software/NetNewsWire/releases/tag/iOS-7.3.1-7244
 
-iOS beta: 7.4 (7252)
-https://github.com/Ranchero-Software/NetNewsWire/releases/tag/iOS-7.4-7252
+iOS beta: 7.4.1 (7254)
+https://github.com/Ranchero-Software/NetNewsWire/releases/tag/iOS-7.4.1-7254
 
 ## Mac
 

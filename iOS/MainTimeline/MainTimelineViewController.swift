@@ -186,7 +186,7 @@ final class MainTimelineViewController: UIViewController, UndoableCommandRunner 
 	/// A zero-width titleView or subtitleView crashes UINavigationBar layout, so labels whose text measures zero width (empty, or only a combining mark) get a space instead.
 	/// <https://github.com/Ranchero-Software/NetNewsWire/issues/5574>
 	private static let navigationBarPlaceholderText = " "
-	/// Marking waits for a pause in scrolling, so one Undo restores what one stretch of scrolling marked.
+	/// Marking waits for a pause in scrolling or the start of another drag.
 	private static let markReadOnScrollDelay: TimeInterval = 0.5
 	/// How much of a row must be under the navigation bar or above it to count as scrolled past.
 	private static let scrolledPastFraction: CGFloat = 0.75
@@ -614,6 +614,11 @@ extension MainTimelineViewController: UICollectionViewDelegate {
 	/// The navigation bar’s and toolbar’s heights can change.
 	func scrollViewDidChangeAdjustedContentInset(_ scrollView: UIScrollView) {
 		updateScrollPastFooterHeight()
+	}
+
+	/// Rows scrolled past in an earlier drag get marked even if this drag brings them back into view.
+	func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+		markPendingArticlesRead()
 	}
 
 	func scrollViewDidScroll(_ scrollView: UIScrollView) {
@@ -1245,7 +1250,9 @@ private extension MainTimelineViewController {
 			return 0
 		}
 		let numberOfItems = collectionView.numberOfSections > 0 ? collectionView.numberOfItems(inSection: 0) : 0
-		guard let indexPath = collectionView.indexPathForItem(at: CGPoint(x: collectionView.bounds.midX, y: visibleTop)), let attributes = collectionView.layoutAttributesForItem(at: indexPath) else {
+		// The timeline extends under the iPad sidebar, but its rows don’t.
+		let rowMidX = collectionView.safeAreaLayoutGuide.layoutFrame.midX
+		guard let indexPath = collectionView.indexPathForItem(at: CGPoint(x: rowMidX, y: visibleTop)), let attributes = collectionView.layoutAttributesForItem(at: indexPath) else {
 			// The top is past the last row, in the empty space after it.
 			return numberOfItems
 		}
@@ -1299,6 +1306,14 @@ private extension MainTimelineViewController {
 		// While a finger is down, rows scrolled past can still come back into view.
 		if collectionView?.isTracking == true {
 			perform(#selector(markPendingArticlesReadOnScroll), with: nil, afterDelay: Self.markReadOnScrollDelay)
+			return
+		}
+		markPendingArticlesRead()
+	}
+
+	func markPendingArticlesRead() {
+		NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(markPendingArticlesReadOnScroll), object: nil)
+		guard !articlesPendingMarkReadOnScroll.isEmpty else {
 			return
 		}
 		let articlesToMark = articlesPendingMarkReadOnScroll
