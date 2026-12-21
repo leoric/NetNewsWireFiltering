@@ -35,6 +35,7 @@ final class TimelineSettingsViewController: UICollectionViewController {
 		case sortOrder
 		case groupByFeed
 		case refreshClearsReadArticles
+		case keepSelectedArticles
 		case confirmMarkAllAsRead
 		case showPreviewInContextMenu
 	}
@@ -112,6 +113,7 @@ final class TimelineSettingsViewController: UICollectionViewController {
 		NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineFadeReadArticlesDidChange(_:)), name: .timelineFadeReadArticlesDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineHideReadArticlesAutomaticallyDidChange(_:)), name: .timelineHideReadArticlesAutomaticallyDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineFeedNameAndDateAboveTitleDidChange(_:)), name: .timelineFeedNameAndDateAboveTitleDidChange, object: nil)
+		NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineKeepSelectedArticlesDidChange(_:)), name: .timelineKeepSelectedArticlesDidChange, object: nil)
 
 		configureCollectionView()
 	}
@@ -248,6 +250,10 @@ final class TimelineSettingsViewController: UICollectionViewController {
 	@objc func handleTimelineFeedNameAndDateAboveTitleDidChange(_ notification: Notification) {
 		reloadLayoutRowsAndPreviews()
 	}
+
+	@objc func handleTimelineKeepSelectedArticlesDidChange(_ notification: Notification) {
+		collectionView.reconfigureItems(at: [IndexPath(item: GeneralRow.keepSelectedArticles.rawValue, section: Section.general.rawValue)])
+	}
 }
 
 // MARK: - Private
@@ -328,6 +334,11 @@ private extension TimelineSettingsViewController {
 			content.text = NSLocalizedString("Refresh to Clear Read Articles", comment: "Refresh to Clear Read Articles")
 			configureSwitch(cell, isOn: AppDefaults.refreshClearsReadArticles) { isOn in
 				AppDefaults.refreshClearsReadArticles = isOn
+			}
+		case .keepSelectedArticles:
+			content.text = NSLocalizedString("Keep Selected Articles When Filtering", comment: "Keep Selected Articles When Filtering")
+			configureSwitch(cell, isOn: AppDefaults.timelineKeepSelectedArticles) { isOn in
+				AppDefaults.timelineKeepSelectedArticles = isOn
 			}
 		case .confirmMarkAllAsRead:
 			content.text = NSLocalizedString("Confirm Mark All as Read", comment: "Confirm Mark All as Read")

@@ -49,6 +49,11 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 	}
 
 	var isCleanUpAvailable: Bool {
+		// Unstarred articles stay in the Starred feed until Clean Up.
+		if representedObjectsIsStarredFeed() && articles.anyArticleIsUnstarred() {
+			return true
+		}
+
 		let isEligibleForCleanUp: Bool?
 
 		if representedObjects?.count == 1, let timelineFeed = representedObjects?.first as? SidebarItem, timelineFeed.defaultReadFilterType == .alwaysRead {
@@ -412,12 +417,15 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 	func markAllAsReadInTimeline(_ articlesToMark: [Article], completion: (() -> Void)? = nil) {
 		let articleKeys = articlesToMark.articleIdentityKeys()
 		let markedRepresentedObjects = representedObjects
-		// A selection that isn’t being marked isn’t removed, so undo has nothing to restore.
-		let markedSelectedArticles = selectedArticles.contains { articleKeys.contains(ArticleIdentityKey($0)) } ? selectedArticles : []
+		// Decided once, so removal and undo agree.
+		let keepsSelectedArticles = AppDefaults.timelineKeepSelectedArticles
+		// A selection that isn’t removed gives undo nothing to restore.
+		let removesSelectedArticles = !keepsSelectedArticles && selectedArticles.contains { articleKeys.contains(ArticleIdentityKey($0)) }
+		let markedSelectedArticles = removesSelectedArticles ? selectedArticles : []
 
 		let didMark: (Bool) -> Void = { [weak self] markedAsRead in
 			if markedAsRead {
-				self?.removeArticlesHiddenByReadFilter(among: articleKeys, representedObjects: markedRepresentedObjects)
+				self?.removeArticlesHiddenByReadFilter(among: articleKeys, representedObjects: markedRepresentedObjects, keepingSelectedArticles: keepsSelectedArticles)
 			} else {
 				self?.restoreArticlesToTimeline(selecting: markedSelectedArticles, representedObjects: markedRepresentedObjects)
 			}
@@ -449,9 +457,7 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 	}
 
 	func cleanUp() {
-		performBlockAndRestoreSelection {
-			fetchAndReplaceArticlesSync()
-		}
+		fetchAndReplaceApplyingFiltersSync()
 	}
 
 	func toggleReadFilter() {
@@ -465,9 +471,7 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 			noteSidebarItemHidesReadArticles(sidebarItemID)
 		}
 		delegate?.timelineInvalidatedRestorationState(self)
-		performBlockAndRestoreSelection {
-			fetchAndReplaceArticlesSync()
-		}
+		fetchAndReplaceApplyingFiltersSync()
 	}
 
 	// MARK: State Restoration
@@ -782,14 +786,8 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 		guard let articleIDs = note.userInfo?[Account.UserInfoKey.articleIDs] as? Set<String> else {
 			return
 		}
-		if representedObjectsIsStarredFeed(), let account = note.object as? Account, let statusKey = note.userInfo?[Account.UserInfoKey.statusKey] as? ArticleStatus.Key, statusKey == .starred, let starred = note.userInfo?[Account.UserInfoKey.statusFlag] as? Bool {
-			if starred {
-				queueFetchAndMergeArticles()
-			} else {
-				// An unstar from another device isn’t an action here, so the selected article stays.
-				let isFromSyncService = note.userInfo?[Account.UserInfoKey.isFromSyncService] as? Bool ?? false
-				removeUnstarredArticles(articleIDs, accountID: account.accountID, keepingSelectedArticles: isFromSyncService)
-			}
+		if representedObjectsIsStarredFeed(), let statusKey = note.userInfo?[Account.UserInfoKey.statusKey] as? ArticleStatus.Key, statusKey == .starred, let starred = note.userInfo?[Account.UserInfoKey.statusFlag] as? Bool, starred {
+			queueFetchAndMergeArticles()
 		}
 		reloadVisibleCells(for: articleIDs)
 		updateUnreadCount()
@@ -1750,39 +1748,28 @@ private extension TimelineViewController {
 		fetchAndReplaceArticlesAsync(preservingSelection: true)
 	}
 
-	func removeUnstarredArticles(_ articleIDs: Set<String>, accountID: String, keepingSelectedArticles: Bool) {
-		let keptArticleKeys = keepingSelectedArticles ? selectedArticleKeys() : Set<ArticleIdentityKey>()
-		let remainingArticles = articles.filter { article in
-			article.status.starred || article.accountID != accountID || !articleIDs.contains(article.articleID) || keptArticleKeys.contains(ArticleIdentityKey(article))
-		}
-		guard remainingArticles.count != articles.count else {
-			return
-		}
-		performBlockAndRestoreSelection {
-			articles = remainingArticles
-		}
-	}
-
 	// Marking one feed read shouldn’t make another feed’s already-read rows disappear.
-	func removeArticlesHiddenByReadFilter(among articleKeys: Set<ArticleIdentityKey>, representedObjects markedRepresentedObjects: [AnyObject]?) {
+	func removeArticlesHiddenByReadFilter(among articleKeys: Set<ArticleIdentityKey>, representedObjects markedRepresentedObjects: [AnyObject]?, keepingSelectedArticles: Bool) {
 		// If the timeline moved on, it’s not the one the user acted on.
 		guard isReadFiltered == true, representedObjectArraysAreEqual(markedRepresentedObjects, representedObjects) else {
 			return
 		}
 
+		let keptArticleKeys = keepingSelectedArticles ? selectedArticleKeys() : Set<ArticleIdentityKey>()
 		let remainingArticles = articles.filter { article in
-			!article.status.read || !articleKeys.contains(ArticleIdentityKey(article))
+			let articleKey = ArticleIdentityKey(article)
+			return !article.status.read || !articleKeys.contains(articleKey) || keptArticleKeys.contains(articleKey)
 		}
 		guard remainingArticles.count != articles.count else {
 			return
 		}
-		performBlockAndRestoreSelection {
+		performBlockAndRestoreOrAdvanceSelection {
 			articles = remainingArticles
 		}
 	}
 
-	// Cleanup dropped these articles, so fetching is the only way to get the rows back.
-	// Articles that were selected come back selected, unless the user has since selected something else.
+	// Cleanup dropped the marked articles, so fetching is the only way to get the rows back.
+	// Articles that were selected come back selected, unless something else is selected now.
 	func restoreArticlesToTimeline(selecting articlesToSelect: [Article], representedObjects markedRepresentedObjects: [AnyObject]?) {
 		guard isReadFiltered == true else {
 			return
@@ -1920,6 +1907,22 @@ private extension TimelineViewController {
 		restoreSelection(savedSelection, markingShrunkSelectionRead: true)
 	}
 
+	// When the block removes every selected article, selects the next article, so the user keeps a place in the list.
+	func performBlockAndRestoreOrAdvanceSelection(_ block: (() -> Void)) {
+		let savedSelection = selectedArticleKeys()
+		let oldArticles = articles
+		isRestoringSelection = true
+		block()
+
+		guard let nextArticle = oldArticles.nextArticle(afterRemoved: savedSelection, in: articles) else {
+			restoreSelection(savedSelection, markingShrunkSelectionRead: true)
+			return
+		}
+		restoreSelection([ArticleIdentityKey(nextArticle)], markingShrunkSelectionRead: false)
+		// The article view now shows this article, so it’s marked read like a user selection.
+		markSingleSelectedArticleReadIfNeeded()
+	}
+
 	func rows(for articleID: String) -> [Int]? {
 		updateArticleRowMapIfNeeded()
 		return articleRowMap[articleID]
@@ -2029,6 +2032,22 @@ private extension TimelineViewController {
 
 		let fetchedArticles = fetchUnsortedArticlesSync(for: representedObjects)
 		replaceArticles(with: fetchedArticles)
+	}
+
+	func fetchAndReplaceApplyingFiltersSync() {
+		guard let representedObjects else {
+			return
+		}
+		var updatedArticles = fetchUnsortedArticlesSync(for: representedObjects)
+		if AppDefaults.timelineKeepSelectedArticles {
+			let fetchedArticleKeys = updatedArticles.articleIdentityKeys()
+			for article in selectedArticles where !fetchedArticleKeys.contains(ArticleIdentityKey(article)) {
+				updatedArticles.insert(article)
+			}
+		}
+		performBlockAndRestoreOrAdvanceSelection {
+			replaceArticles(with: updatedArticles)
+		}
 	}
 
 	func fetchAndReplaceArticlesAsync(preservingSelection: Bool = false) {

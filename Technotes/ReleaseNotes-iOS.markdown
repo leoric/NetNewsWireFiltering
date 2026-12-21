@@ -1,5 +1,30 @@
 # iOS Release Notes
 
+### 7.4.1 build 7256 20 Dec 2026 - branch: main tag: iOS-7.4.1-7256
+
+Submitted to App Store 21 Dec. 2026. Originally a TestFlight release.
+
+Changes since 7.4:
+
+Added a setting to Settings > Timeline — Keep Selected Articles When Filtering. It’s on by default. When it’s off, filtering removes the selected article too, and the next article gets selected so you keep your place in the list. (The article you’re reading always stays when the article view covers the timeline, as on iPhone)
+Stopped removing articles from the Starred smart feed as soon as they’re unstarred — they stay until you leave the feed or use the Clean Up keyboard command
+Made the Clean Up keyboard command remove unstarred articles from the Starred smart feed
+Fixed bug where timeline toolbar could be missing
+Made marking-read-while-scrolling work more reliably on iPad
+Turned off the swipe-back-from-anywhere gesture in the article view when Swipe Between Articles is on, since it conflicted with swiping between articles. (Swiping from the left edge still goes back to the timeline)
+
+Changes since 7.4.1 build 7255:
+
+Added a setting to Settings > Timeline — Keep Selected Articles When Filtering. It’s on by default. When it’s off, filtering removes the selected article too, and the next article gets selected so you keep your place in the list. (The article you’re reading always stays when the article view covers the timeline, as on iPhone)
+Stopped removing articles from the Starred smart feed as soon as they’re unstarred — they stay until you leave the feed or use the Clean Up keyboard command
+Made the Clean Up keyboard command remove unstarred articles from the Starred smart feed
+
+### 7.4.1 build 7255 19 Dec 2026 - branch: main tag: iOS-7.4.1-7255
+
+Kept the selected article in the timeline and in the article view when hiding read articles, cleaning up, or marking all, above, or below as read, so you don’t lose what you’re reading or lose your place
+Kept the selected article in the Starred smart feed when unstarring
+Fixed (we hope, again) a crash when the article view hides or shows the navigation bar and toolbar
+
 ### 7.4.1 build 7254 18 Dec 2026 - branch: main tag: iOS-7.4.1-7254
 
 Fixed bug where timeline toolbar could be missing
