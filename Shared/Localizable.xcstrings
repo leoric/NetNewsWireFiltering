@@ -25,6 +25,12 @@
         }
       }
     },
+    "%@, Dark" : {
+      "comment" : "Accessibility label for a toolbar button’s dark mode color pop-up, such as “Refresh, Dark”"
+    },
+    "%@, Light" : {
+      "comment" : "Accessibility label for a toolbar button’s light mode color pop-up, such as “Refresh, Light”"
+    },
     "%d unread" : {
       "comment" : "Unread"
     },
@@ -45,6 +51,9 @@
     },
     "About NetNewsWire" : {
       "comment" : "About NetNewsWire"
+    },
+    "Accent Color" : {
+      "comment" : "Accent Color"
     },
     "Account" : {
       "comment" : "Account"
@@ -201,11 +210,23 @@
     "Automatic" : {
       "comment" : "Automatic"
     },
+    "Background" : {
+      "comment" : "Background"
+    },
     "Behavior" : {
       "comment" : "Behavior"
     },
+    "Blue" : {
+      "comment" : "Blue"
+    },
     "Bug Tracker" : {
       "comment" : "Bug Tracker"
+    },
+    "Buttons" : {
+      "comment" : "Buttons"
+    },
+    "Buttons show" : {
+      "comment" : "Label for the Customize Toolbar setting that chooses icons, text, or both"
     },
     "Can’t add a feed because no feed was found." : {
       "comment" : "Feed finder"
@@ -327,6 +348,12 @@
     },
     "Current Activity Help" : {
       "comment" : "Help link"
+    },
+    "Customize Toolbar" : {
+      "comment" : "Customize Toolbar"
+    },
+    "Customize Toolbar…" : {
+      "comment" : "Customize Toolbar…"
     },
     "Dark" : {
       "comment" : "Dark"
@@ -565,6 +592,9 @@
     "Full Title, No Preview" : {
       "comment" : "Timeline Layout: Rows choice that shows the whole title, without the article preview, in the timeline"
     },
+    "Full-height sidebar" : {
+      "comment" : "Full-height sidebar"
+    },
     "General" : {
       "comment" : "Preferences"
     },
@@ -589,8 +619,17 @@
     "Go To Today" : {
       "comment" : "Go To Today"
     },
+    "Gradient" : {
+      "comment" : "Gradient"
+    },
+    "Gray" : {
+      "comment" : "Gray"
+    },
     "Grayscale Feed Icons" : {
       "comment" : "Grayscale Feed Icons"
+    },
+    "Green" : {
+      "comment" : "Green"
     },
     "Group by Feed" : {
       "comment" : "Group by Feed"
@@ -642,6 +681,12 @@
     },
     "iCloud Storage Stats" : {
       "comment" : "iCloud Storage Stats window title"
+    },
+    "Icon and Text" : {
+      "comment" : "Icon and Text"
+    },
+    "Icon Only" : {
+      "comment" : "Icon Only"
     },
     "Import Failed" : {
       "comment" : "Import Failed"
@@ -714,6 +759,9 @@
     "Link:" : {
       "comment" : "Link"
     },
+    "Liquid Glass buttons" : {
+      "comment" : "Liquid Glass buttons"
+    },
     "Local" : {
       "comment" : "Local Account"
     },
@@ -722,6 +770,9 @@
     },
     "Local accounts do not sync your feeds across devices." : {
       "comment" : "Local"
+    },
+    "Make All Buttons Gray" : {
+      "comment" : "Make All Buttons Gray"
     },
     "Manually" : {
       "comment" : "Manually"
@@ -782,6 +833,9 @@
     },
     "More" : {
       "comment" : "More"
+    },
+    "More Toolbar Items" : {
+      "comment" : "Tooltip and accessibility label for the toolbar button that shows the buttons that don’t fit"
     },
     "Multiple" : {
       "comment" : "Multiple"
@@ -941,6 +995,9 @@
     "Open Themes Gallery" : {
       "comment" : "Open Themes Gallery"
     },
+    "Orange" : {
+      "comment" : "Orange"
+    },
     "Overwrite" : {
       "comment" : "Overwrite"
     },
@@ -949,6 +1006,9 @@
     },
     "Pending" : {
       "comment" : "Pending"
+    },
+    "Pink" : {
+      "comment" : "Pink"
     },
     "Preview" : {
       "comment" : "Preview"
@@ -968,11 +1028,20 @@
     "Processing - Reader View" : {
       "comment" : "Processing - Reader View"
     },
+    "Purple" : {
+      "comment" : "Purple"
+    },
     "Read" : {
       "comment" : "Read row label"
     },
     "Read Articles Filter" : {
       "comment" : "Read Articles Filter"
+    },
+    "Read Articles Filter: Off" : {
+      "comment" : "Read Articles Filter: Off"
+    },
+    "Read Articles Filter: On" : {
+      "comment" : "Read Articles Filter: On"
     },
     "Read Content Deleted" : {
       "comment" : "Cleanup stat row label"
@@ -985,6 +1054,9 @@
     },
     "Reader View" : {
       "comment" : "Reader View"
+    },
+    "Red" : {
+      "comment" : "Red"
     },
     "Refresh" : {
       "comment" : "Refresh"
@@ -1012,6 +1084,15 @@
     },
     "Rename %@ to:" : {
       "comment" : "Rename sheet"
+    },
+    "Reset" : {
+      "comment" : "Button that confirms resetting the Customize Toolbar settings"
+    },
+    "Reset the toolbar to its defaults?" : {
+      "comment" : "Title of the alert that confirms resetting the Customize Toolbar settings"
+    },
+    "Reset to Defaults" : {
+      "comment" : "Reset to Defaults"
     },
     "Return to Previous Scan Results" : {
       "comment" : "Return to previous scan results button"
@@ -1217,6 +1298,9 @@
     "Smart Feeds" : {
       "comment" : "Smart Feeds group title"
     },
+    "Solid" : {
+      "comment" : "Solid"
+    },
     "Some content, such as videos and embedded social media posts, may require JavaScript to work correctly." : {
       "comment" : "Some content, such as videos and embedded social media posts, may require JavaScript to work correctly."
     },
@@ -1256,6 +1340,12 @@
     "Tap the article top bar to enter Full Screen. Tap the top or bottom to exit." : {
       "comment" : "Tap the article top bar to enter Full Screen. Tap the top or bottom to exit."
     },
+    "Teal" : {
+      "comment" : "Teal"
+    },
+    "Text Only" : {
+      "comment" : "Text Only"
+    },
     "Thanks to Sheila and my family; thanks to my friends in Seattle and around the globe; thanks to the ever-patient and ever-awesome NetNewsWire beta testers.\n\nThanks to [Gus Mueller](https://shapeof.com/) for [FMDB](https://github.com/ccgus/fmdb) by [Flying Meat Software](http://flyingmeat.com/). Thanks to [GitHub](https://github.com) and [Discourse](https://discourse.com) for making open source collaboration easy and fun. Thanks to [Ben Ubois](https://benubois.com/) at [Feedbin](https://feedbin.com) for all the extra help with syncing and article rendering — and [for hosting the server for the Reader view](https://feedbin.com/blog/2019/03/11/the-future-of-full-content/)." : {
       "comment" : "A list of credits for the app.",
       "isCommentAutoGenerated" : true
@@ -1268,6 +1358,9 @@
     },
     "The theme “%@” has been installed." : {
       "comment" : "Theme installed"
+    },
+    "The toolbar’s style, background, buttons, and button colors go back to their defaults." : {
+      "comment" : "Message of the alert that confirms resetting the Customize Toolbar settings"
     },
     "Theme" : {
       "comment" : "Theme"
@@ -1333,9 +1426,6 @@
     "Timeline" : {
       "comment" : "Timeline"
     },
-    "Timeline Separator" : {
-      "comment" : "Toolbar item"
-    },
     "timeline.column.starred" : {
       "comment" : "Timeline column and sort field name",
       "localizations" : {
@@ -1394,11 +1484,17 @@
     "Toggle Starred Status" : {
       "comment" : "Toggle Starred Status"
     },
+    "Toolbar" : {
+      "comment" : "Toolbar"
+    },
     "Total" : {
       "comment" : "Total row label"
     },
     "Totals" : {
       "comment" : "Totals section"
+    },
+    "Translucent" : {
+      "comment" : "Translucent"
     },
     "Troubleshooting" : {
       "comment" : "Troubleshooting"
@@ -1408,9 +1504,6 @@
     },
     "Unable to Add Feed" : {
       "comment" : "Feed finder"
-    },
-    "Unknown" : {
-      "comment" : "Unknown Value"
     },
     "unread" : {
       "comment" : "Unread label for accessibility"
@@ -1465,6 +1558,9 @@
     },
     "URL" : {
       "comment" : "Label for a feed URL"
+    },
+    "Use Default Colors" : {
+      "comment" : "Use Default Colors"
     },
     "Use iCloud" : {
       "comment" : "Use iCloud button"

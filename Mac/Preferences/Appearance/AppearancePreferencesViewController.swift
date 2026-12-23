@@ -15,6 +15,7 @@ final class AppearancePreferencesViewController: NSViewController {
 
 	@IBOutlet var sidebarShowFeedIconsButton: NSButton?
 	@IBOutlet var sidebarTextSizePopup: NSPopUpButton?
+	@IBOutlet var sidebarBackgroundPopup: NSPopUpButton?
 	@IBOutlet var sidebarShowTodayButton: NSButton?
 	@IBOutlet var sidebarShowAllUnreadButton: NSButton?
 	@IBOutlet var sidebarShowStarredButton: NSButton?
@@ -49,6 +50,7 @@ final class AppearancePreferencesViewController: NSViewController {
 		updateGrayscaleIconsButton()
 		updateSidebarShowIconsButton()
 		updateSidebarTextSizePopup()
+		updateSidebarBackgroundPopup()
 		updateSmartFeedsButtons()
 		updateArticleThemePopup()
 	}
@@ -79,6 +81,10 @@ final class AppearancePreferencesViewController: NSViewController {
 		updateSidebarTextSizePopup()
 	}
 
+	@objc func handleSidebarBackgroundDidChange(_ notification: Notification) {
+		updateSidebarBackgroundPopup()
+	}
+
 	@objc func handleSidebarSmartFeedsVisibilityDidChange(_ notification: Notification) {
 		updateSmartFeedsButtons()
 	}
@@ -107,6 +113,13 @@ final class AppearancePreferencesViewController: NSViewController {
 		AppDefaults.sidebarTextSize = textSize
 	}
 
+	@IBAction func sidebarBackgroundPopUpDidChange(_ sender: Any) {
+		guard let tag = sidebarBackgroundPopup?.selectedTag(), let sidebarBackground = SidebarBackground(rawValue: tag) else {
+			return
+		}
+		AppDefaults.sidebarBackground = sidebarBackground
+	}
+
 	@IBAction func sidebarShowTodayDidChange(_ sender: NSButton) {
 		AppDefaults.showTodayFeed = sender.state == .on
 	}
@@ -125,10 +138,10 @@ final class AppearancePreferencesViewController: NSViewController {
 	}
 
 	@IBAction func articleThemePopUpDidChange(_ sender: Any) {
-		guard let menuItem = articleThemePopup?.selectedItem else {
+		guard let themeName = articleThemePopup?.selectedItem?.representedObject as? String else {
 			return
 		}
-		ArticleThemesManager.shared.currentThemeName = menuItem.title
+		ArticleThemesManager.shared.currentThemeName = themeName
 		updateArticleThemePopup()
 	}
 }
@@ -144,6 +157,7 @@ private extension AppearancePreferencesViewController {
 		NotificationCenter.default.addObserver(self, selector: #selector(handleGrayscaleIconsDidChange(_:)), name: .grayscaleIconsDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleSidebarShowsIconsDidChange(_:)), name: .sidebarShowsIconsDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleSidebarTextSizeDidChange(_:)), name: .sidebarTextSizeDidChange, object: nil)
+		NotificationCenter.default.addObserver(self, selector: #selector(handleSidebarBackgroundDidChange(_:)), name: .sidebarBackgroundDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleSidebarSmartFeedsVisibilityDidChange(_:)), name: .sidebarSmartFeedsVisibilityDidChange, object: nil)
 	}
 
@@ -194,6 +208,10 @@ private extension AppearancePreferencesViewController {
 		sidebarTextSizePopup?.selectItem(withTag: AppDefaults.sidebarTextSize.rawValue)
 	}
 
+	func updateSidebarBackgroundPopup() {
+		sidebarBackgroundPopup?.selectItem(withTag: AppDefaults.sidebarBackground.rawValue)
+	}
+
 	func updateSmartFeedsButtons() {
 		sidebarShowTodayButton?.state = AppDefaults.showTodayFeed ? .on : .off
 		sidebarShowAllUnreadButton?.state = AppDefaults.showUnreadFeed ? .on : .off
@@ -205,17 +223,13 @@ private extension AppearancePreferencesViewController {
 			return
 		}
 		menu.removeAllItems()
-
-		menu.addItem(NSMenuItem(title: ArticleTheme.defaultTheme.name, action: nil, keyEquivalent: ""))
-		menu.addItem(NSMenuItem.separator())
-
-		for themeName in ArticleThemesManager.shared.themeNames {
-			menu.addItem(NSMenuItem(title: themeName, action: nil, keyEquivalent: ""))
+		for menuItem in ArticleThemesManager.shared.makeArticleThemeMenuItems() {
+			menu.addItem(menuItem)
 		}
 
-		articleThemePopup.selectItem(withTitle: ArticleThemesManager.shared.currentThemeName)
+		articleThemePopup.selectItem(at: articleThemePopup.indexOfItem(withRepresentedObject: ArticleThemesManager.shared.currentThemeName))
 		if articleThemePopup.indexOfSelectedItem == -1 {
-			articleThemePopup.selectItem(withTitle: ArticleTheme.defaultTheme.name)
+			articleThemePopup.selectItem(at: articleThemePopup.indexOfItem(withRepresentedObject: AppDefaults.defaultThemeName))
 		}
 	}
 }
