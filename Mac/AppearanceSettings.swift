@@ -35,8 +35,8 @@ enum MainWindowToolbarItem: String, CaseIterable, Sendable {
 		Dictionary(uniqueKeysWithValues: allCases.map { ($0, ToolbarButtonColorPair(light: $0.defaultColor, dark: $0.defaultColor)) })
 	}
 
-	static var allGrayButtonColors: [Self: ToolbarButtonColorPair] {
-		Dictionary(uniqueKeysWithValues: allCases.map { ($0, ToolbarButtonColorPair(light: .gray, dark: .gray)) })
+	static var allBlackOrWhiteButtonColors: [Self: ToolbarButtonColorPair] {
+		Dictionary(uniqueKeysWithValues: allCases.map { ($0, ToolbarButtonColorPair(light: .blackOrWhite, dark: .blackOrWhite)) })
 	}
 
 	/// The symbol, in its default state for buttons that change with state.
@@ -157,14 +157,15 @@ enum MainWindowToolbarItem: String, CaseIterable, Sendable {
 		case .star:
 			.star
 		case .toggleSidebar, .downvoteAuthor, .downvoteAuthorEverywhere, .readArticlesFilter, .cleanUp, .readerView, .openInBrowser, .articleThemeMenu:
-			.gray
+			.blackOrWhite
 		}
 	}
 }
 
 /// A toolbar button’s tint. Raw values are stored in UserDefaults.
 enum ToolbarButtonColor: String, CaseIterable, Sendable {
-	case gray
+	/// Black in light mode and white in dark mode. Stored as "gray", its earlier name.
+	case blackOrWhite = "gray"
 	/// The system accent color from System Settings, which is NetNewsWire’s blue when the accent is Multicolor.
 	case accentColor
 	case star
@@ -177,11 +178,14 @@ enum ToolbarButtonColor: String, CaseIterable, Sendable {
 	case teal
 	case pink
 
+	/// Matches a standard toolbar’s symbols, which are more opaque than .labelColor.
+	@MainActor private static let blackOrWhiteColor = NSColor.dynamicColor(light: .black, dark: .white)
+
 	// Darker than a button’s standard tint, which washes out over colored or gradient backgrounds.
 	@MainActor var color: NSColor {
 		switch self {
-		case .gray:
-			.labelColor
+		case .blackOrWhite:
+			Self.blackOrWhiteColor
 		case .accentColor:
 			.controlAccentColor
 		case .star:
@@ -203,10 +207,15 @@ enum ToolbarButtonColor: String, CaseIterable, Sendable {
 		}
 	}
 
-	var title: String {
+	/// The name in the Light or Dark column of Customize Toolbar.
+	func title(isDark: Bool) -> String {
 		switch self {
-		case .gray:
-			NSLocalizedString("Gray", comment: "Gray")
+		case .blackOrWhite:
+			if isDark {
+				NSLocalizedString("White", comment: "White")
+			} else {
+				NSLocalizedString("Black", comment: "Black")
+			}
 		case .accentColor:
 			NSLocalizedString("Accent Color", comment: "Accent Color")
 		case .star:

@@ -59,6 +59,7 @@ extension AppDefaults.Key {
 	static let toolbarVisibleItems = "toolbarVisibleItems"
 	static let toolbarButtonLightColors = "toolbarButtonLightColors"
 	static let toolbarButtonDarkColors = "toolbarButtonDarkColors"
+	static let toolbarButtonsUseColor = "toolbarButtonsUseColor"
 	static let toolbarButtonStyle = "toolbarButtonStyle"
 	static let toolbarBackground = "toolbarBackground"
 	static let toolbarDisplayMode = "toolbarDisplayMode"
@@ -218,17 +219,6 @@ extension AppDefaults {
 		}
 	}
 
-	/// The status bar is off by default on macOS 26 and on by default everywhere else.
-	private static var showStatusBarDefault: Bool {
-		if #available(macOS 27.0, *) {
-			return true
-		}
-		if #available(macOS 26.0, *) {
-			return false
-		}
-		return true
-	}
-
 	static var showStatusBarThemeMenu: Bool {
 		get {
 			UserDefaults.standard.bool(forKey: Key.showStatusBarThemeMenu)
@@ -294,6 +284,17 @@ extension AppDefaults {
 			}
 			UserDefaults.standard.set(lightColors, forKey: Key.toolbarButtonLightColors)
 			UserDefaults.standard.set(darkColors, forKey: Key.toolbarButtonDarkColors)
+			NotificationCenter.default.post(name: .toolbarButtonColorsDidChange, object: nil)
+		}
+	}
+
+	/// When false, every toolbar button draws gray, whatever its saved colors.
+	static var toolbarButtonsUseColor: Bool {
+		get {
+			UserDefaults.standard.bool(forKey: Key.toolbarButtonsUseColor)
+		}
+		set {
+			UserDefaults.standard.set(newValue, forKey: Key.toolbarButtonsUseColor)
 			NotificationCenter.default.post(name: .toolbarButtonColorsDidChange, object: nil)
 		}
 	}
@@ -381,7 +382,7 @@ extension AppDefaults {
 	static var articleTextSize: ArticleTextSize {
 		get {
 			let rawValue = UserDefaults.standard.integer(forKey: Key.articleTextSize)
-			return ArticleTextSize(rawValue: rawValue) ?? ArticleTextSize.large
+			return ArticleTextSize(rawValue: rawValue) ?? ArticleTextSize.medium
 		}
 		set {
 			UserDefaults.standard.set(newValue.rawValue, forKey: Key.articleTextSize)
@@ -408,62 +409,44 @@ extension AppDefaults {
  		#endif
 
 		let platformDefaults: [String: Any] = [
-			Key.useColumnLayout: false,
-			Key.showStatusBar: Self.showStatusBarDefault,
 			Key.showStatusBarThemeMenu: true,
 			Key.statusBarCountMode: StatusBarCountMode.lastRefresh.rawValue,
 			"NSScrollViewShouldScrollUnderTitlebar": false,
 			Key.refreshInterval: RefreshInterval.every2Hours.rawValue,
 			Key.showDebugMenu: showDebugMenu,
-			Key.timelineShowSeparators: false,
-			Key.timelineIconDimension: IconSize.large.rawValue,
+			Key.timelineShowSeparators: true,
 			Key.timelineNumberOfLines: 3,
-			Key.toolbarButtonStyle: ToolbarButtonStyle.glass.rawValue,
-			Key.toolbarBackground: ToolbarBackground.translucent.rawValue,
 			Key.toolbarDisplayMode: ToolbarDisplayMode.iconOnly.rawValue,
 			Key.fullHeightSidebar: true,
-			Key.sidebarBackground: SidebarBackground.niceBlue.rawValue,
 			Key.selectionColor: SelectionColor.mutedAccentColor.rawValue,
-			Key.timelineUnreadIndicator: TimelineUnreadIndicator.accentColor.rawValue
+			Key.articleTextSize: ArticleTextSize.medium.rawValue
 		]
 
 		let defaults = commonRegisteredDefaults.merging(platformDefaults) { _, platformValue in platformValue }
 		UserDefaults.standard.register(defaults: defaults)
 	}
 
-	/// The Customize Toolbar settings, with the notification each one posts.
-	private static let toolbarKeysAndNotifications: [(String, Notification.Name)] = [
-		(Key.toolbarVisibleItems, .toolbarVisibleItemsDidChange),
-		(Key.toolbarButtonLightColors, .toolbarButtonColorsDidChange),
-		(Key.toolbarButtonDarkColors, .toolbarButtonColorsDidChange),
+	/// The settings in the Customize Toolbar window’s Toolbar section, with the notification each one posts.
+	private static let toolbarSectionKeysAndNotifications: [(String, Notification.Name)] = [
 		(Key.toolbarButtonStyle, .toolbarButtonStyleDidChange),
 		(Key.toolbarBackground, .toolbarBackgroundDidChange),
 		(Key.toolbarDisplayMode, .toolbarDisplayModeDidChange),
 		(Key.fullHeightSidebar, .fullHeightSidebarDidChange)
 	]
 
-	/// Puts the Customize Toolbar settings back to their registered defaults.
-	static func resetToolbarToDefaults() {
-		for (key, _) in toolbarKeysAndNotifications {
+	/// Puts the Toolbar section’s settings back to their defaults.
+	static func resetToolbarSectionToDefaults() {
+		for (key, _) in toolbarSectionKeysAndNotifications {
 			UserDefaults.standard.removeObject(forKey: key)
 		}
-		for notificationName in Set(toolbarKeysAndNotifications.map { $0.1 }) {
+		for (_, notificationName) in toolbarSectionKeysAndNotifications {
 			NotificationCenter.default.post(name: notificationName, object: nil)
 		}
 	}
 
-	/// True when every Customize Toolbar setting has its default value, whether or not a value is saved.
-	static var isToolbarAtDefaults: Bool {
-		guard toolbarVisibleItems == MainWindowToolbarItem.defaultVisibleItems, toolbarButtonColors == MainWindowToolbarItem.defaultButtonColors else {
-			return false
-		}
-		let registeredDefaults = UserDefaults.standard.volatileDomain(forName: UserDefaults.registrationDomain)
-		return toolbarKeysAndNotifications.allSatisfy { key, _ in
-			guard let registeredValue = registeredDefaults[key] as? NSObject else {
-				return true
-			}
-			return (UserDefaults.standard.object(forKey: key) as? NSObject) == registeredValue
-		}
+	/// True when every Toolbar section setting has its default value, whether or not a value is saved.
+	static var isToolbarSectionAtDefaults: Bool {
+		toolbarButtonStyle == .glass && toolbarBackground == .translucent && toolbarDisplayMode == .iconOnly && fullHeightSidebar
 	}
 
 	private static func toolbarButtonColor(_ rawValue: String?) -> ToolbarButtonColor? {

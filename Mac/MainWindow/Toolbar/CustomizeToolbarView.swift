@@ -18,15 +18,18 @@ struct CustomizeToolbarView: View {
 	@State private var isConfirmingReset = false
 	/// The form’s full height, down to and including its bottom padding. The window grows no taller.
 	@State private var contentHeight: CGFloat?
+	/// Each footer button label’s own width, keyed by its title, so all the footer buttons can be as wide as the widest.
+	@State private var footerButtonLabelWidths = [String: CGFloat]()
+	/// The In Toolbar header’s own width. The switch column widens to fit it, so it ends where the switches do.
+	@State private var inToolbarHeaderWidth: CGFloat = 0
 
 	private static let symbolWidth: CGFloat = 22
 	private static let colorPickerWidth: CGFloat = 150
 	private static let switchWidth: CGFloat = 44
-	private static let resetButtonTopPadding: CGFloat = 8
+	private static let footerButtonTopPadding: CGFloat = 8
 	// Wide enough that no name or button label wraps.
 	private static let minimumWidth: CGFloat = 640
 	private static let minimumHeight: CGFloat = 400
-	private static let colorButtonSpacing: CGFloat = 8
 
 	var body: some View {
 		form
@@ -49,12 +52,12 @@ struct CustomizeToolbarView: View {
 		.frame(minWidth: Self.minimumWidth, minHeight: Self.minimumHeight, maxHeight: contentHeight ?? .infinity)
 		.confirmationDialog(NSLocalizedString("Reset the toolbar to its defaults?", comment: "Title of the alert that confirms resetting the Customize Toolbar settings"), isPresented: $isConfirmingReset) {
 			Button(NSLocalizedString("Reset", comment: "Button that confirms resetting the Customize Toolbar settings"), role: .destructive) {
-				AppDefaults.resetToolbarToDefaults()
+				AppDefaults.resetToolbarSectionToDefaults()
 			}
 			Button(NSLocalizedString("Cancel", comment: "Cancel button"), role: .cancel) {
 			}
 		} message: {
-			Text(NSLocalizedString("The toolbar’s style, background, buttons, and button colors go back to their defaults.", comment: "Message of the alert that confirms resetting the Customize Toolbar settings"))
+			Text(NSLocalizedString("The settings in the Toolbar section will go back to their defaults. Buttons and their colors will stay as they are.", comment: "Message of the alert that confirms resetting the Customize Toolbar settings"))
 		}
 	}
 }
@@ -65,7 +68,7 @@ private extension CustomizeToolbarView {
 
 	var form: some View {
 		Form {
-			Section(NSLocalizedString("Toolbar", comment: "Toolbar")) {
+			Section {
 				glassToggle
 				Picker(NSLocalizedString("Background", comment: "Background"), selection: backgroundBinding) {
 					Text(NSLocalizedString("Translucent", comment: "Translucent")).tag(ToolbarBackground.translucent)
@@ -79,49 +82,49 @@ private extension CustomizeToolbarView {
 				}
 				Toggle(NSLocalizedString("Full-height sidebar", comment: "Full-height sidebar"), isOn: fullHeightSidebarBinding)
 					.toggleStyle(.switch)
+			} header: {
+				Text(NSLocalizedString("Toolbar", comment: "Toolbar"))
+			} footer: {
+				footerButton(NSLocalizedString("Reset to Defaults", comment: "Reset to Defaults"), isDisabled: model.isToolbarSectionAtDefaults) {
+					isConfirmingReset = true
+				}
 			}
 
 			Section {
+				Toggle(NSLocalizedString("Use color", comment: "Use color"), isOn: buttonsUseColorBinding)
+					.toggleStyle(.switch)
 				buttonsHeader
 				ForEach(MainWindowToolbarItem.allCases, id: \.self) { item in
 					itemRow(item)
 				}
-				HStack {
-					EqualWidthHStack(spacing: Self.colorButtonSpacing) {
-						Button {
-							model.setButtonColors(MainWindowToolbarItem.allGrayButtonColors)
-						} label: {
-							Text(NSLocalizedString("Make All Buttons Gray", comment: "Make All Buttons Gray"))
-								.lineLimit(1)
-								.frame(maxWidth: .infinity)
-						}
-						.disabled(model.buttonColors == MainWindowToolbarItem.allGrayButtonColors)
-						Button {
-							model.setButtonColors(MainWindowToolbarItem.defaultButtonColors)
-						} label: {
-							Text(NSLocalizedString("Use Default Colors", comment: "Use Default Colors"))
-								.lineLimit(1)
-								.frame(maxWidth: .infinity)
-						}
-						.disabled(model.buttonColors == MainWindowToolbarItem.defaultButtonColors)
-					}
-					Spacer()
-				}
 			} header: {
 				Text(NSLocalizedString("Buttons", comment: "Buttons"))
 			} footer: {
-				// Below the last box, not in one, since it resets the whole window. In the footer, so it scrolls with the form.
-				HStack {
-					Spacer()
-					Button(NSLocalizedString("Reset to Defaults", comment: "Reset to Defaults")) {
-						isConfirmingReset = true
-					}
-					.disabled(model.isAtDefaults)
+				footerButton(NSLocalizedString("Use Default Colors", comment: "Use Default Colors"), isDisabled: !model.buttonsUseColor || model.buttonColors == MainWindowToolbarItem.defaultButtonColors) {
+					model.setButtonColors(MainWindowToolbarItem.defaultButtonColors)
 				}
-				.padding(.top, Self.resetButtonTopPadding)
 			}
 		}
 		.formStyle(.grouped)
+	}
+
+	/// A button below a section’s box, at its trailing edge, as wide as the other footer buttons.
+	func footerButton(_ title: String, isDisabled: Bool, action: @escaping () -> Void) -> some View {
+		HStack {
+			Spacer()
+			Button(action: action) {
+				Text(title)
+					.fixedSize()
+					.onGeometryChange(for: CGFloat.self) { geometry in
+						geometry.size.width
+					} action: { width in
+						footerButtonLabelWidths[title] = width
+					}
+					.frame(minWidth: footerButtonLabelWidths.values.max())
+			}
+			.disabled(isDisabled)
+		}
+		.padding(.top, Self.footerButtonTopPadding)
 	}
 
 	var isGlassAvailable: Bool {
@@ -138,6 +141,10 @@ private extension CustomizeToolbarView {
 			.disabled(!isGlassAvailable)
 	}
 
+	var switchColumnWidth: CGFloat {
+		max(Self.switchWidth, inToolbarHeaderWidth)
+	}
+
 	var buttonsHeader: some View {
 		HStack {
 			Spacer()
@@ -146,8 +153,14 @@ private extension CustomizeToolbarView {
 				.frame(width: Self.colorPickerWidth)
 			Text(NSLocalizedString("Dark", comment: "Dark"))
 				.frame(width: Self.colorPickerWidth)
-			Color.clear
-				.frame(width: Self.switchWidth, height: 1)
+			Text(NSLocalizedString("In Toolbar", comment: "Header over the Customize Toolbar switches that put each button in the toolbar"))
+				.fixedSize()
+				.onGeometryChange(for: CGFloat.self) { geometry in
+					geometry.size.width
+				} action: { width in
+					inToolbarHeaderWidth = width
+				}
+				.frame(width: switchColumnWidth, alignment: .trailing)
 		}
 		.foregroundStyle(.secondary)
 	}
@@ -155,7 +168,8 @@ private extension CustomizeToolbarView {
 	/// The button’s symbol in its color, its name, its Light and Dark color pop-ups, and a switch to show it.
 	func itemRow(_ item: MainWindowToolbarItem) -> some View {
 		let colorPair = model.colorPair(for: item)
-		let tintColor = colorScheme == .dark ? colorPair.dark.color : colorPair.light.color
+		let buttonColor = colorScheme == .dark ? colorPair.dark : colorPair.light
+		let tintColor = model.buttonsUseColor ? buttonColor.color : ToolbarButtonColor.blackOrWhite.color
 		let lightFormat = NSLocalizedString("%@, Light", comment: "Accessibility label for a toolbar button’s light mode color pop-up, such as “Refresh, Light”")
 		let darkFormat = NSLocalizedString("%@, Dark", comment: "Accessibility label for a toolbar button’s dark mode color pop-up, such as “Refresh, Dark”")
 
@@ -168,14 +182,16 @@ private extension CustomizeToolbarView {
 			Text(item.title)
 				.lineLimit(1)
 			Spacer()
-			ToolbarColorPopUp(accessibilityTitle: String(format: lightFormat, item.title), selection: colorBinding(for: item, isDark: false), swatches: CustomizeToolbarSwatches.light)
+			ToolbarColorPopUp(accessibilityTitle: String(format: lightFormat, item.title), selection: colorBinding(for: item, isDark: false), isDark: false, swatches: CustomizeToolbarSwatches.light)
 				.frame(width: Self.colorPickerWidth)
-			ToolbarColorPopUp(accessibilityTitle: String(format: darkFormat, item.title), selection: colorBinding(for: item, isDark: true), swatches: CustomizeToolbarSwatches.dark)
+				.disabled(!model.buttonsUseColor)
+			ToolbarColorPopUp(accessibilityTitle: String(format: darkFormat, item.title), selection: colorBinding(for: item, isDark: true), isDark: true, swatches: CustomizeToolbarSwatches.dark)
 				.frame(width: Self.colorPickerWidth)
+				.disabled(!model.buttonsUseColor)
 			Toggle(item.title, isOn: visibilityBinding(for: item))
 				.toggleStyle(.switch)
 				.labelsHidden()
-				.frame(width: Self.switchWidth, alignment: .trailing)
+				.frame(width: switchColumnWidth, alignment: .trailing)
 		}
 	}
 
@@ -195,6 +211,10 @@ private extension CustomizeToolbarView {
 
 	var fullHeightSidebarBinding: Binding<Bool> {
 		Binding(get: { model.fullHeightSidebar }, set: { AppDefaults.fullHeightSidebar = $0 })
+	}
+
+	var buttonsUseColorBinding: Binding<Bool> {
+		Binding(get: { model.buttonsUseColor }, set: { AppDefaults.toolbarButtonsUseColor = $0 })
 	}
 
 	func visibilityBinding(for item: MainWindowToolbarItem) -> Binding<Bool> {
@@ -218,11 +238,12 @@ private extension CustomizeToolbarView {
 
 	private(set) var visibleItems = AppDefaults.toolbarVisibleItems
 	private(set) var buttonColors = AppDefaults.toolbarButtonColors
+	private(set) var buttonsUseColor = AppDefaults.toolbarButtonsUseColor
 	private(set) var buttonStyle = AppDefaults.toolbarButtonStyle
 	private(set) var background = AppDefaults.toolbarBackground
 	private(set) var displayMode = AppDefaults.toolbarDisplayMode
 	private(set) var fullHeightSidebar = AppDefaults.fullHeightSidebar
-	private(set) var isAtDefaults = AppDefaults.isToolbarAtDefaults
+	private(set) var isToolbarSectionAtDefaults = AppDefaults.isToolbarSectionAtDefaults
 
 	init() {
 		NotificationCenter.default.addObserver(self, selector: #selector(handleToolbarVisibleItemsDidChange(_:)), name: .toolbarVisibleItemsDidChange, object: nil)
@@ -262,62 +283,31 @@ private extension CustomizeToolbarView {
 
 	@objc func handleToolbarVisibleItemsDidChange(_ notification: Notification) {
 		visibleItems = AppDefaults.toolbarVisibleItems
-		isAtDefaults = AppDefaults.isToolbarAtDefaults
 	}
 
 	@objc func handleToolbarButtonColorsDidChange(_ notification: Notification) {
 		buttonColors = AppDefaults.toolbarButtonColors
-		isAtDefaults = AppDefaults.isToolbarAtDefaults
+		buttonsUseColor = AppDefaults.toolbarButtonsUseColor
 	}
 
 	@objc func handleToolbarButtonStyleDidChange(_ notification: Notification) {
 		buttonStyle = AppDefaults.toolbarButtonStyle
-		isAtDefaults = AppDefaults.isToolbarAtDefaults
+		isToolbarSectionAtDefaults = AppDefaults.isToolbarSectionAtDefaults
 	}
 
 	@objc func handleToolbarBackgroundDidChange(_ notification: Notification) {
 		background = AppDefaults.toolbarBackground
-		isAtDefaults = AppDefaults.isToolbarAtDefaults
+		isToolbarSectionAtDefaults = AppDefaults.isToolbarSectionAtDefaults
 	}
 
 	@objc func handleToolbarDisplayModeDidChange(_ notification: Notification) {
 		displayMode = AppDefaults.toolbarDisplayMode
-		isAtDefaults = AppDefaults.isToolbarAtDefaults
+		isToolbarSectionAtDefaults = AppDefaults.isToolbarSectionAtDefaults
 	}
 
 	@objc func handleFullHeightSidebarDidChange(_ notification: Notification) {
 		fullHeightSidebar = AppDefaults.fullHeightSidebar
-		isAtDefaults = AppDefaults.isToolbarAtDefaults
-	}
-}
-
-// MARK: - EqualWidthHStack
-
-/// Lays out its views in a row, each as wide as the widest. Each button’s label needs `.frame(maxWidth: .infinity)` to fill that width.
-struct EqualWidthHStack: Layout {
-
-	let spacing: CGFloat
-
-	func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-		let largestSize = largestSize(subviews)
-		let totalSpacing = spacing * CGFloat(max(subviews.count - 1, 0))
-		return CGSize(width: (largestSize.width * CGFloat(subviews.count)) + totalSpacing, height: largestSize.height)
-	}
-
-	func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-		let largestSize = largestSize(subviews)
-		var x = bounds.minX
-		for subview in subviews {
-			subview.place(at: CGPoint(x: x, y: bounds.midY), anchor: .leading, proposal: ProposedViewSize(largestSize))
-			x += largestSize.width + spacing
-		}
-	}
-
-	private func largestSize(_ subviews: Subviews) -> CGSize {
-		subviews.reduce(CGSize.zero) { largestSize, subview in
-			let size = subview.sizeThatFits(.unspecified)
-			return CGSize(width: max(largestSize.width, size.width), height: max(largestSize.height, size.height))
-		}
+		isToolbarSectionAtDefaults = AppDefaults.isToolbarSectionAtDefaults
 	}
 }
 
@@ -328,13 +318,15 @@ struct ToolbarColorPopUp: NSViewRepresentable {
 
 	let accessibilityTitle: String
 	@Binding var selection: ToolbarButtonColor
+	/// Whether this is the Dark column, which names some colors differently.
+	let isDark: Bool
 	/// Each color’s swatch, drawn as it looks in the column’s appearance.
 	let swatches: [ToolbarButtonColor: NSImage]
 
 	func makeNSView(context: Context) -> NSPopUpButton {
 		let popup = NSPopUpButton(frame: .zero, pullsDown: false)
 		for color in ToolbarButtonColor.allCases {
-			let menuItem = NSMenuItem(title: color.title, action: nil, keyEquivalent: "")
+			let menuItem = NSMenuItem(title: color.title(isDark: isDark), action: nil, keyEquivalent: "")
 			menuItem.tag = Self.tag(for: color)
 			menuItem.image = swatches[color]
 			#if compiler(>=6.4)
@@ -353,6 +345,8 @@ struct ToolbarColorPopUp: NSViewRepresentable {
 
 	func updateNSView(_ popup: NSPopUpButton, context: Context) {
 		context.coordinator.selection = $selection
+		// SwiftUI’s .disabled doesn’t reach an NSControl on its own.
+		popup.isEnabled = context.environment.isEnabled
 		popup.selectItem(withTag: Self.tag(for: selection))
 	}
 
