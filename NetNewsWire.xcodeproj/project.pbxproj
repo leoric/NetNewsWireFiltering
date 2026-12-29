@@ -53,6 +53,8 @@
 		84719F4C2EE01A1100EEF332 /* Tests/NetNewsWire-iOSTests/ActivityItemSourceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84719F4B2EE01A1100EEF332 /* Tests/NetNewsWire-iOSTests/ActivityItemSourceTests.swift */; };
 		84719F4E2EE01A1100EEF332 /* Tests/NetNewsWire-iOSTests/MultilineUILabelSizerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84719F4D2EE01A1100EEF332 /* Tests/NetNewsWire-iOSTests/MultilineUILabelSizerTests.swift */; };
 		84719F502EE01A1100EEF332 /* Tests/NetNewsWire-iOSTests/AppDefaultsMigrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84719F4F2EE01A1100EEF332 /* Tests/NetNewsWire-iOSTests/AppDefaultsMigrationTests.swift */; };
+		84719F522EE01A1100EEF332 /* Tests/NetNewsWire-iOSTests/HideReadArticlesMigrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84719F512EE01A1100EEF332 /* Tests/NetNewsWire-iOSTests/HideReadArticlesMigrationTests.swift */; };
+		84719F532EE01A1100EEF332 /* Account in Frameworks */ = {isa = PBXBuildFile; productRef = 84719F542EE01A1100EEF332 /* Account */; };
 		848E84CD2DB749440023F3BA /* RSCore in Frameworks */ = {isa = PBXBuildFile; productRef = 848E84CC2DB749440023F3BA /* RSCore */; };
 		848E84CE2DB749440023F3BA /* RSCore in Embed Frameworks */ = {isa = PBXBuildFile; productRef = 848E84CC2DB749440023F3BA /* RSCore */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		848E84D02DB749440023F3BA /* RSCoreResources in Frameworks */ = {isa = PBXBuildFile; productRef = 848E84CF2DB749440023F3BA /* RSCoreResources */; };
@@ -303,6 +305,7 @@
 		84719F4B2EE01A1100EEF332 /* Tests/NetNewsWire-iOSTests/ActivityItemSourceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Tests/NetNewsWire-iOSTests/ActivityItemSourceTests.swift"; sourceTree = SOURCE_ROOT; };
 		84719F4D2EE01A1100EEF332 /* Tests/NetNewsWire-iOSTests/MultilineUILabelSizerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Tests/NetNewsWire-iOSTests/MultilineUILabelSizerTests.swift"; sourceTree = SOURCE_ROOT; };
 		84719F4F2EE01A1100EEF332 /* Tests/NetNewsWire-iOSTests/AppDefaultsMigrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Tests/NetNewsWire-iOSTests/AppDefaultsMigrationTests.swift"; sourceTree = SOURCE_ROOT; };
+		84719F512EE01A1100EEF332 /* Tests/NetNewsWire-iOSTests/HideReadArticlesMigrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Tests/NetNewsWire-iOSTests/HideReadArticlesMigrationTests.swift"; sourceTree = SOURCE_ROOT; };
 		848CEF1E2DB74B56002B35B5 /* NetNewsWire-iOS.xctestplan */ = {isa = PBXFileReference; lastKnownFileType = text; path = "NetNewsWire-iOS.xctestplan"; sourceTree = "<group>"; };
 		848E84C92DB743FF0023F3BA /* NetNewsWire-CI.xctestplan */ = {isa = PBXFileReference; lastKnownFileType = text; path = "NetNewsWire-CI.xctestplan"; sourceTree = "<group>"; };
 		848E84CA2DB743FF0023F3BA /* NetNewsWire.xctestplan */ = {isa = PBXFileReference; lastKnownFileType = text; path = NetNewsWire.xctestplan; sourceTree = "<group>"; };
@@ -368,6 +371,7 @@
 			membershipExceptions = (
 				"NetNewsWire-iOSTests/ActivityItemSourceTests.swift",
 				"NetNewsWire-iOSTests/AppDefaultsMigrationTests.swift",
+				"NetNewsWire-iOSTests/HideReadArticlesMigrationTests.swift",
 				"NetNewsWire-iOSTests/MultilineUILabelSizerTests.swift",
 			);
 			target = 849C64701ED37A5D003D8FC0 /* NetNewsWireTests */;
@@ -575,6 +579,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				848E84D22DB7495C0023F3BA /* RSCore in Frameworks */,
+				84719F532EE01A1100EEF332 /* Account in Frameworks */,
 				4679674625E599C100844E8D /* Articles in Frameworks */,
 				8424B3212DB73D4C0053AA11 /* RSParser in Frameworks */,
 			);
@@ -589,6 +594,7 @@
 				84719F4B2EE01A1100EEF332 /* Tests/NetNewsWire-iOSTests/ActivityItemSourceTests.swift */,
 				84719F4D2EE01A1100EEF332 /* Tests/NetNewsWire-iOSTests/MultilineUILabelSizerTests.swift */,
 				84719F4F2EE01A1100EEF332 /* Tests/NetNewsWire-iOSTests/AppDefaultsMigrationTests.swift */,
+				84719F512EE01A1100EEF332 /* Tests/NetNewsWire-iOSTests/HideReadArticlesMigrationTests.swift */,
 			);
 			name = "Recovered References";
 			sourceTree = "<group>";
@@ -875,6 +881,7 @@
 			);
 			name = NetNewsWireTests;
 			packageProductDependencies = (
+				84719F542EE01A1100EEF332 /* Account */,
 				4679674525E599C100844E8D /* Articles */,
 				848E84D12DB7495C0023F3BA /* RSCore */,
 				8424B3202DB73D4C0053AA11 /* RSParser */,
@@ -1199,6 +1206,7 @@
 				84719F4C2EE01A1100EEF332 /* Tests/NetNewsWire-iOSTests/ActivityItemSourceTests.swift in Sources */,
 				84719F4E2EE01A1100EEF332 /* Tests/NetNewsWire-iOSTests/MultilineUILabelSizerTests.swift in Sources */,
 				84719F502EE01A1100EEF332 /* Tests/NetNewsWire-iOSTests/AppDefaultsMigrationTests.swift in Sources */,
+				84719F522EE01A1100EEF332 /* Tests/NetNewsWire-iOSTests/HideReadArticlesMigrationTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1619,6 +1627,10 @@
 		843E2F1C2CF2B8D300ED170F /* RSWeb */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = RSWeb;
+		};
+		84719F542EE01A1100EEF332 /* Account */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = Account;
 		};
 		848E84CC2DB749440023F3BA /* RSCore */ = {
 			isa = XCSwiftPackageProductDependency;

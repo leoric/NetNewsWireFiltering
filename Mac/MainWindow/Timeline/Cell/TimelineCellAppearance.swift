@@ -26,13 +26,10 @@ struct TimelineCellAppearance: Equatable {
 	let titleFont: NSFont
 	let numberOfLines: Int // Shared by the title and summary, or the title alone when there’s no summary
 	let showsSummary: Bool
-	let textOnlyNumberOfLines: Int // For the text when there’s no title
 	static let fullTitleMaximumNumberOfLines = 12
-	static let fullTitleTextOnlyMaximumNumberOfLines = 4
+	static let firstSentenceMaximumNumberOfLines = 2
 
 	let textFont: NSFont
-
-	let textOnlyFont: NSFont
 
 	let unreadCircleDimension: CGFloat = 8.0
 	let unreadCircleMarginRight: CGFloat = 8.0
@@ -55,10 +52,10 @@ struct TimelineCellAppearance: Equatable {
 	private static let smallThumbnailCornerRadius: CGFloat = 4.0
 	private static let largeThumbnailCornerRadius: CGFloat = 6.0
 
-	let boxLeftMargin: CGFloat
+	let textBoxOriginX: CGFloat // Left edge of the title, summary, and feed name
 
 	/// With `showsFullTitles`, the title gets up to `fullTitleMaximumNumberOfLines` lines and there’s no summary.
-	/// An article with no title gets up to `fullTitleTextOnlyMaximumNumberOfLines` lines of text instead.
+	/// When the title is the first sentence of the text, it gets up to `firstSentenceMaximumNumberOfLines` lines.
 	init(showIcon: Bool, textSize: TimelineTextSize, iconSize: IconSize, numberOfLines: Int, showsFullTitles: Bool, showsLargeThumbnails: Bool) {
 
 		let largeItemFontSize = textSize.pointSize
@@ -68,20 +65,18 @@ struct TimelineCellAppearance: Equatable {
 		self.dateFont = NSFont.systemFont(ofSize: smallItemFontSize, weight: NSFont.Weight.medium)
 		self.titleFont = NSFont.systemFont(ofSize: largeItemFontSize, weight: NSFont.Weight.semibold)
 		self.textFont = NSFont.systemFont(ofSize: largeItemFontSize)
-		self.textOnlyFont = NSFont.systemFont(ofSize: largeItemFontSize)
 
 		self.showIcon = showIcon
 		self.iconSize = iconSize.size
 		self.numberOfLines = showsFullTitles ? Self.fullTitleMaximumNumberOfLines : numberOfLines
 		self.showsSummary = !showsFullTitles
-		self.textOnlyNumberOfLines = showsFullTitles ? Self.fullTitleTextOnlyMaximumNumberOfLines : numberOfLines
 		self.showsLargeThumbnails = showsLargeThumbnails
 		self.thumbnailCornerRadius = showsLargeThumbnails ? Self.largeThumbnailCornerRadius : Self.smallThumbnailCornerRadius
 
 		self.cellPadding = NSEdgeInsets(top: 8.0, left: 2.0, bottom: 8.0, right: 4.0)
 
-		let margin = self.cellPadding.left + self.unreadCircleDimension + self.unreadCircleMarginRight
-		self.boxLeftMargin = margin
+		let iconSpace = showIcon ? self.iconSize.width + self.iconMarginRight : 0.0
+		self.textBoxOriginX = self.cellPadding.left + self.unreadCircleDimension + self.unreadCircleMarginRight + iconSpace
 	}
 }
 

@@ -56,12 +56,12 @@ import RSCore
 		let showIcon = cellData.showIcon
 
 		// The feed name and date line, on top, spans the small thumbnail too, and the thumbnail lines up with the title.
-		let textBoxRectWithoutThumbnail = TimelineCellLayout.rectForTextBox(appearance, cellData, showIcon, 0.0, width)
+		let textBoxRectWithoutThumbnail = TimelineCellLayout.rectForTextBox(appearance, 0.0, width)
 		let dateRect = TimelineCellLayout.rectForDate(textBoxRectWithoutThumbnail, textBoxRectWithoutThumbnail.minY, appearance, cellData)
 		let bodyOriginY = dateRect.maxY + appearance.feedNameAndDateBottomMargin
 
 		let thumbnailDimension = TimelineCellLayout.thumbnailDimension(cellData, appearance, bodyOriginY, height)
-		var textBoxRect = TimelineCellLayout.rectForTextBox(appearance, cellData, showIcon, thumbnailDimension, width)
+		var textBoxRect = TimelineCellLayout.rectForTextBox(appearance, thumbnailDimension, width)
 		var bodyRect = textBoxRect
 		bodyRect.origin.y = bodyOriginY
 
@@ -108,13 +108,12 @@ import RSCore
 		return max(0.0, min(appearance.thumbnailMaximumDimension, availableHeight))
 	}
 
-	static func rectForTextBox(_ appearance: TimelineCellAppearance, _ cellData: TimelineCellData, _ showIcon: Bool, _ thumbnailDimension: CGFloat, _ width: CGFloat) -> NSRect {
+	static func rectForTextBox(_ appearance: TimelineCellAppearance, _ thumbnailDimension: CGFloat, _ width: CGFloat) -> NSRect {
 
 		// Returned height is a placeholder. Not needed when this is calculated.
 
-		let iconSpace = showIcon ? appearance.iconSize.width + appearance.iconMarginRight : 0.0
 		let thumbnailSpace = thumbnailDimension > 0.0 ? thumbnailDimension + appearance.thumbnailMarginLeft : 0.0
-		let textBoxOriginX = appearance.cellPadding.left + appearance.unreadCircleDimension + appearance.unreadCircleMarginRight + iconSpace
+		let textBoxOriginX = appearance.textBoxOriginX
 		let textBoxMaxX = floor(width - appearance.cellPadding.right - thumbnailSpace)
 		let textBoxWidth = floor(textBoxMaxX - textBoxOriginX)
 		let textBoxRect = NSRect(x: textBoxOriginX, y: appearance.cellPadding.top, width: textBoxWidth, height: 1000000)
@@ -132,7 +131,8 @@ import RSCore
 		}
 
 		let attributedTitle = cellData.attributedTitle.applyingBaseFont(appearance.titleFont)
-		let sizeInfo = MultilineTextFieldSizer.size(for: attributedTitle, numberOfLines: appearance.numberOfLines, width: Int(textBoxRect.width))
+		let numberOfLines = cellData.titleIsFirstSentence ? min(appearance.numberOfLines, TimelineCellAppearance.firstSentenceMaximumNumberOfLines) : appearance.numberOfLines
+		let sizeInfo = MultilineTextFieldSizer.size(for: attributedTitle, numberOfLines: numberOfLines, width: Int(textBoxRect.width))
 		r.size.height = sizeInfo.size.height
 		if sizeInfo.numberOfLinesUsed < 1 {
 			r.size.height = 0
@@ -149,7 +149,7 @@ import RSCore
 		r.origin.y = titleRect.maxY
 		let summaryNumberOfLines = appearance.numberOfLines - titleNumberOfLines
 
-		let sizeInfo = MultilineTextFieldSizer.size(for: cellData.text, font: appearance.textOnlyFont, numberOfLines: summaryNumberOfLines, width: Int(textBoxRect.width))
+		let sizeInfo = MultilineTextFieldSizer.size(for: cellData.text, font: appearance.textFont, numberOfLines: summaryNumberOfLines, width: Int(textBoxRect.width))
 		r.size.height = sizeInfo.size.height
 		if sizeInfo.numberOfLinesUsed < 1 {
 			r.size.height = 0
@@ -166,7 +166,7 @@ import RSCore
 			return r
 		}
 
-		let sizeInfo = MultilineTextFieldSizer.size(for: cellData.text, font: appearance.textOnlyFont, numberOfLines: appearance.textOnlyNumberOfLines, width: Int(textBoxRect.width))
+		let sizeInfo = MultilineTextFieldSizer.size(for: cellData.text, font: appearance.textFont, numberOfLines: appearance.numberOfLines, width: Int(textBoxRect.width))
 		r.size.height = sizeInfo.size.height
 		if sizeInfo.numberOfLinesUsed < 1 {
 			r.size.height = 0

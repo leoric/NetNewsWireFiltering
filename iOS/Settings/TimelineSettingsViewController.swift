@@ -14,6 +14,7 @@ final class TimelineSettingsViewController: UICollectionViewController {
 
 	private enum Section: Int, CaseIterable {
 		case general
+		case hideReadArticles
 		case layout
 		case preview
 		case previewWithThumbnail
@@ -45,11 +46,11 @@ final class TimelineSettingsViewController: UICollectionViewController {
 		case feedIcons
 		case feedIconSize
 		case thumbnails
+		case unreadIndicator
 		case rows
 		case numberOfLines
 		case fadeReadArticles
 		case hideReadArticlesAutomatically
-		case feedNameAndDateAboveTitle
 	}
 
 	private static let numberOfLinesChoices = 1...6
@@ -88,6 +89,10 @@ final class TimelineSettingsViewController: UICollectionViewController {
 		TimelineSettingsViewController.configureGeneralCell(cell, generalRow: generalRow)
 	}
 
+	private let hideReadArticlesCellRegistration = UICollectionView.CellRegistration<TimelineSettingsOptionsCell, HideReadArticlesPlace> { cell, _, place in
+		TimelineSettingsViewController.configureHideReadArticlesCell(cell, place: place)
+	}
+
 	private let layoutCellRegistration = UICollectionView.CellRegistration<TimelineSettingsOptionsCell, LayoutRow> { cell, _, layoutRow in
 		TimelineSettingsViewController.configureLayoutCell(cell, layoutRow: layoutRow)
 	}
@@ -112,8 +117,9 @@ final class TimelineSettingsViewController: UICollectionViewController {
 		NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineShowFullTitlesDidChange(_:)), name: .timelineShowFullTitlesDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineFadeReadArticlesDidChange(_:)), name: .timelineFadeReadArticlesDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineHideReadArticlesAutomaticallyDidChange(_:)), name: .timelineHideReadArticlesAutomaticallyDidChange, object: nil)
-		NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineFeedNameAndDateAboveTitleDidChange(_:)), name: .timelineFeedNameAndDateAboveTitleDidChange, object: nil)
+		NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineUnreadIndicatorDidChange(_:)), name: .timelineUnreadIndicatorDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineKeepSelectedArticlesDidChange(_:)), name: .timelineKeepSelectedArticlesDidChange, object: nil)
+		NotificationCenter.default.addObserver(self, selector: #selector(handleHideReadArticlesDidChange(_:)), name: .hideReadArticlesDidChange, object: nil)
 
 		configureCollectionView()
 	}
@@ -132,7 +138,7 @@ final class TimelineSettingsViewController: UICollectionViewController {
 		let layout = UICollectionViewCompositionalLayout { sectionIndex, layoutEnvironment in
 			var config = UICollectionLayoutListConfiguration(appearance: .insetGrouped)
 			let sectionID = Section(rawValue: sectionIndex)
-			config.showsSeparators = sectionID == .general || sectionID == .layout
+			config.showsSeparators = sectionID == .general || sectionID == .hideReadArticles || sectionID == .layout
 			let isHidden = Self.isHidden(sectionID)
 			config.headerMode = (isHidden || sectionID == .general) ? .none : .supplementary
 			let section = NSCollectionLayoutSection.list(using: config, layoutEnvironment: layoutEnvironment)
@@ -160,6 +166,9 @@ final class TimelineSettingsViewController: UICollectionViewController {
 		if section == .general {
 			return GeneralRow.allCases.count
 		}
+		if section == .hideReadArticles {
+			return HideReadArticlesPlace.allCases.count
+		}
 		if section == .layout {
 			return LayoutRow.allCases.count
 		}
@@ -172,6 +181,9 @@ final class TimelineSettingsViewController: UICollectionViewController {
 		case .general:
 			let generalRow = GeneralRow(rawValue: indexPath.item) ?? .sortOrder
 			return collectionView.dequeueConfiguredReusableCell(using: generalCellRegistration, for: indexPath, item: generalRow)
+		case .hideReadArticles:
+			let place = HideReadArticlesPlace.allCases[indexPath.item]
+			return collectionView.dequeueConfiguredReusableCell(using: hideReadArticlesCellRegistration, for: indexPath, item: place)
 		case .layout:
 			let layoutRow = LayoutRow(rawValue: indexPath.item) ?? .feedIcons
 			return collectionView.dequeueConfiguredReusableCell(using: layoutCellRegistration, for: indexPath, item: layoutRow)
@@ -200,6 +212,8 @@ final class TimelineSettingsViewController: UICollectionViewController {
 		switch Section(rawValue: indexPath.section) {
 		case .preview, .previewWithThumbnail, .previewWithFeedIcon, .previewWithFeedIconAndThumbnail:
 			header.label.text = Self.previewHeaderTitle(Section(rawValue: indexPath.section) ?? .preview)
+		case .hideReadArticles:
+			header.label.text = HideReadArticlesPlace.localizedListTitle
 		case .layout:
 			header.label.text = NSLocalizedString("Layout", comment: "Layout")
 		case .general, .none:
@@ -247,12 +261,17 @@ final class TimelineSettingsViewController: UICollectionViewController {
 		reloadLayoutRowsAndPreviews()
 	}
 
-	@objc func handleTimelineFeedNameAndDateAboveTitleDidChange(_ notification: Notification) {
+	@objc func handleTimelineUnreadIndicatorDidChange(_ notification: Notification) {
 		reloadLayoutRowsAndPreviews()
 	}
 
 	@objc func handleTimelineKeepSelectedArticlesDidChange(_ notification: Notification) {
 		collectionView.reconfigureItems(at: [IndexPath(item: GeneralRow.keepSelectedArticles.rawValue, section: Section.general.rawValue)])
+	}
+
+	@objc func handleHideReadArticlesDidChange(_ notification: Notification) {
+		let indexPaths = HideReadArticlesPlace.allCases.indices.map { IndexPath(item: $0, section: Section.hideReadArticles.rawValue) }
+		collectionView.reconfigureItems(at: indexPaths)
 	}
 }
 
@@ -311,7 +330,6 @@ private extension TimelineSettingsViewController {
 											 showThumbnail: section.showsThumbnail,
 											 thumbnailsDisplay: AppDefaults.timelineThumbnailsDisplay,
 											 fadesReadArticles: AppDefaults.timelineFadeReadArticles,
-											 feedNameAndDateAboveTitle: AppDefaults.timelineFeedNameAndDateAboveTitle,
 											 showsFullTitles: AppDefaults.timelineShowFullTitles)
 		cell.isPreview = true
 		return cell
@@ -355,6 +373,16 @@ private extension TimelineSettingsViewController {
 		configureBackground(cell)
 	}
 
+	static private func configureHideReadArticlesCell(_ cell: TimelineSettingsOptionsCell, place: HideReadArticlesPlace) {
+		var content = UIListContentConfiguration.cell()
+		content.text = place.localizedName
+		configureSwitch(cell, isOn: AppDefaults.hidesReadArticles(in: place)) { isOn in
+			AppDefaults.setHidesReadArticles(isOn, in: place)
+		}
+		cell.contentConfiguration = content
+		configureBackground(cell)
+	}
+
 	static private func configureLayoutCell(_ cell: TimelineSettingsOptionsCell, layoutRow: LayoutRow) {
 		var content = UIListContentConfiguration.cell()
 		switch layoutRow {
@@ -370,6 +398,10 @@ private extension TimelineSettingsViewController {
 			let title = NSLocalizedString("Thumbnails", comment: "Thumbnails")
 			content.text = title
 			configurePopUpButton(cell, title: title, value: AppDefaults.timelineThumbnailsDisplay.description, menu: timelineThumbnailsDisplayMenu())
+		case .unreadIndicator:
+			let title = NSLocalizedString("Unread Indicator", comment: "Unread Indicator")
+			content.text = title
+			configurePopUpButton(cell, title: title, value: AppDefaults.timelineUnreadIndicator.description, menu: timelineUnreadIndicatorMenu())
 		case .rows:
 			let title = NSLocalizedString("Rows", comment: "Rows")
 			content.text = title
@@ -392,11 +424,6 @@ private extension TimelineSettingsViewController {
 			content.text = NSLocalizedString("Hide Read Articles Automatically", comment: "Timeline Layout: switch that removes a read article from the timeline when the user leaves it, while read articles are hidden")
 			configureSwitch(cell, isOn: AppDefaults.timelineHideReadArticlesAutomatically) { isOn in
 				AppDefaults.timelineHideReadArticlesAutomatically = isOn
-			}
-		case .feedNameAndDateAboveTitle:
-			content.text = NSLocalizedString("Feed Name and Date Above Title", comment: "Timeline Layout: switch that shows the feed name and date above the title in the timeline")
-			configureSwitch(cell, isOn: AppDefaults.timelineFeedNameAndDateAboveTitle) { isOn in
-				AppDefaults.timelineFeedNameAndDateAboveTitle = isOn
 			}
 		}
 		cell.contentConfiguration = content
@@ -479,6 +506,16 @@ private extension TimelineSettingsViewController {
 		let actions = numberOfLinesChoices.map { numberOfLines in
 			UIAction(title: numberOfLines.formatted(), state: numberOfLines == currentNumberOfLines ? .on : .off) { _ in
 				AppDefaults.timelineNumberOfLines = numberOfLines
+			}
+		}
+		return UIMenu(options: .singleSelection, children: actions)
+	}
+
+	static func timelineUnreadIndicatorMenu() -> UIMenu {
+		let currentUnreadIndicator = AppDefaults.timelineUnreadIndicator
+		let actions = TimelineUnreadIndicator.allCases.map { unreadIndicator in
+			UIAction(title: String(describing: unreadIndicator), state: unreadIndicator == currentUnreadIndicator ? .on : .off) { _ in
+				AppDefaults.timelineUnreadIndicator = unreadIndicator
 			}
 		}
 		return UIMenu(options: .singleSelection, children: actions)

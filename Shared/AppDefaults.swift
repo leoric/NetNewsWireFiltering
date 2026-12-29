@@ -27,7 +27,9 @@ enum AppDefaults {
 		static let markReadBehavior = "markReadBehavior"
 		static let timelineThumbnailsDisplay = "timelineThumbnailsDisplay"
 		static let timelineFeedIconsDisplay = "timelineFeedIconsDisplay"
+		static let timelineUnreadIndicator = "timelineUnreadIndicator"
 		static let userInterfaceColorPalette = "userInterfaceColorPalette"
+		static let selectionColor = "selectionColor"
 		static let sidebarShowsIcons = "sidebarShowsIcons"
 		static let grayscaleIcons = "grayscaleIcons"
 		static let sidebarTextSize = "sidebarTextSize"
@@ -40,25 +42,34 @@ enum AppDefaults {
 		static let timelineShowFullTitles = "timelineShowFullTitles"
 		static let timelineFadeReadArticles = "timelineFadeReadArticles"
 		static let timelineHideReadArticlesAutomatically = "timelineHideReadArticlesAutomatically"
-		static let timelineFeedNameAndDateAboveTitle = "timelineFeedNameAndDateAboveTitle"
 		static let timelineKeepSelectedArticles = "timelineKeepSelectedArticles"
 		static let hideReadArticlesInToday = "hideReadArticlesInToday"
 		static let hideReadArticlesInStarred = "hideReadArticlesInStarred"
 		static let hideReadArticlesInFeeds = "hideReadArticlesInFeeds"
 		static let hideReadArticlesInFolders = "hideReadArticlesInFolders"
+		static let didMigrateHideReadArticles = "didMigrateHideReadArticles"
 	}
 
 	/// Registered by both platforms. Each platform’s registerDefaults adds its own.
 	static var commonRegisteredDefaults: [String: Any] {
-		[
+		// People who first ran the app on or after this date get dots by default instead of unread counts.
+		let unreadCountDotsStartDate = Date(timeIntervalSince1970: 1798482805) // December 28, 2026, 10:33:25 AM Pacific
+		// firstRunDate is nil during the first run, since it’s set after defaults are registered.
+		let isNewUser = (firstRunDate ?? Date()) >= unreadCountDotsStartDate
+		let unreadCountDisplay: UnreadCountDisplay = isNewUser ? .dot : .count
+
+		return [
 			Key.timelineSortDirection: ComparisonResult.orderedDescending.rawValue,
 			Key.timelineGroupByFeed: false,
 			Key.currentThemeName: defaultThemeName,
 			Key.articleContentJavascriptEnabled: true,
+			Key.unreadCountDisplay: unreadCountDisplay.rawValue,
 			Key.markReadBehavior: MarkReadBehavior.selection.rawValue,
 			Key.timelineThumbnailsDisplay: TimelineThumbnailsDisplay.none.rawValue,
 			Key.timelineFeedIconsDisplay: TimelineFeedIconsDisplay.automatic.rawValue,
+			Key.timelineUnreadIndicator: TimelineUnreadIndicator.accentColor.rawValue,
 			Key.userInterfaceColorPalette: UserInterfaceColorPalette.automatic.rawValue,
+			Key.selectionColor: SelectionColor.defaultColor.rawValue,
 			Key.sidebarShowsIcons: true,
 			Key.grayscaleIcons: false,
 			Key.sidebarTextSize: SidebarTextSize.system.rawValue,
@@ -69,7 +80,6 @@ enum AppDefaults {
 			Key.timelineShowFullTitles: false,
 			Key.timelineFadeReadArticles: false,
 			Key.timelineHideReadArticlesAutomatically: false,
-			Key.timelineFeedNameAndDateAboveTitle: true,
 			Key.timelineKeepSelectedArticles: true,
 			Key.hideReadArticlesInToday: false,
 			Key.hideReadArticlesInStarred: false,
@@ -189,6 +199,16 @@ enum AppDefaults {
 		}
 	}
 
+	static var timelineUnreadIndicator: TimelineUnreadIndicator {
+		get {
+			TimelineUnreadIndicator(rawValue: UserDefaults.standard.integer(forKey: Key.timelineUnreadIndicator)) ?? .accentColor
+		}
+		set {
+			UserDefaults.standard.set(newValue.rawValue, forKey: Key.timelineUnreadIndicator)
+			NotificationCenter.default.post(name: .timelineUnreadIndicatorDidChange, object: nil)
+		}
+	}
+
 	static var userInterfaceColorPalette: UserInterfaceColorPalette {
 		get {
 			UserInterfaceColorPalette(rawValue: UserDefaults.standard.integer(forKey: Key.userInterfaceColorPalette)) ?? .automatic
@@ -196,6 +216,16 @@ enum AppDefaults {
 		set {
 			UserDefaults.standard.set(newValue.rawValue, forKey: Key.userInterfaceColorPalette)
 			NotificationCenter.default.post(name: .userInterfaceColorPaletteDidUpdate, object: nil)
+		}
+	}
+
+	static var selectionColor: SelectionColor {
+		get {
+			SelectionColor(rawValue: UserDefaults.standard.integer(forKey: Key.selectionColor)) ?? .defaultColor
+		}
+		set {
+			UserDefaults.standard.set(newValue.rawValue, forKey: Key.selectionColor)
+			NotificationCenter.default.post(name: .selectionColorDidChange, object: nil)
 		}
 	}
 
@@ -325,17 +355,6 @@ enum AppDefaults {
 		}
 	}
 
-	/// The feed name (or author) and date line goes above the title instead of below the text.
-	static var timelineFeedNameAndDateAboveTitle: Bool {
-		get {
-			UserDefaults.standard.bool(forKey: Key.timelineFeedNameAndDateAboveTitle)
-		}
-		set {
-			UserDefaults.standard.set(newValue, forKey: Key.timelineFeedNameAndDateAboveTitle)
-			NotificationCenter.default.post(name: .timelineFeedNameAndDateAboveTitleDidChange, object: nil)
-		}
-	}
-
 	static var hideReadArticlesInToday: Bool {
 		get {
 			UserDefaults.standard.bool(forKey: Key.hideReadArticlesInToday)
@@ -408,6 +427,15 @@ enum AppDefaults {
 
 	static var placesHidingReadArticles: Set<HideReadArticlesPlace> {
 		Set(HideReadArticlesPlace.allCases.filter { hidesReadArticles(in: $0) })
+	}
+
+	static var didMigrateHideReadArticles: Bool {
+		get {
+			UserDefaults.standard.bool(forKey: Key.didMigrateHideReadArticles)
+		}
+		set {
+			UserDefaults.standard.set(newValue, forKey: Key.didMigrateHideReadArticles)
+		}
 	}
 
 	/// Selected articles stay in the timeline when filtering would remove them.

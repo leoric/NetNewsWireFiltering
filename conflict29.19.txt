@@ -1,0 +1,4 @@
+CONFLICT (content): Merge conflict in Shared/AppDefaults.swift
+CONFLICT (content): Merge conflict in Shared/AppNotifications.swift
+CONFLICT (content): Merge conflict in Shared/Localizable.xcstrings
+CONFLICT (content): Merge conflict in iOS/Settings/TimelineSettingsViewController.swift

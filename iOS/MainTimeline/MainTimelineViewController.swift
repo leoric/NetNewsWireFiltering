@@ -23,7 +23,6 @@ final class MainTimelineViewController: UIViewController, UndoableCommandRunner 
 	private var iconSize = IconSize.medium
 	private var thumbnailsDisplay = TimelineThumbnailsDisplay.none
 	private var fadesReadArticles = false
-	private var feedNameAndDateAboveTitle = false
 	private var showsFullTitles = false
 	private var articleIDsToReload = Set<String>()
 	private var markReadBehavior = AppDefaults.markReadBehavior {
@@ -216,7 +215,6 @@ final class MainTimelineViewController: UIViewController, UndoableCommandRunner 
 		iconSize = AppDefaults.timelineIconSize
 		thumbnailsDisplay = AppDefaults.timelineThumbnailsDisplay
 		fadesReadArticles = AppDefaults.timelineFadeReadArticles
-		feedNameAndDateAboveTitle = AppDefaults.timelineFeedNameAndDateAboveTitle
 		showsFullTitles = AppDefaults.timelineShowFullTitles
 
 		assert(collectionView?.refreshControl != nil)
@@ -752,7 +750,7 @@ extension MainTimelineViewController: UICollectionViewDelegate {
 		let previewView = cell.contentView
 		var bounds = previewView.bounds
 		let parameters = UIPreviewParameters()
-		parameters.backgroundColor = cell.isSelected ? cell.backgroundConfiguration?.backgroundColor : .tertiarySystemBackground
+		parameters.backgroundColor = cell.isSelected ? cell.backgroundConfiguration?.backgroundColor : TimelineColors.background
 		if let insets = cell.backgroundConfiguration?.backgroundInsets {
 			bounds = bounds.inset(by: UIEdgeInsets(top: insets.top,
 												   left: -insets.leading - 4,
@@ -774,7 +772,7 @@ extension MainTimelineViewController: UICollectionViewDelegate {
 		let previewView = cell.contentView
 		var bounds = previewView.bounds
 		let parameters = UIPreviewParameters()
-		parameters.backgroundColor = cell.isSelected ? cell.backgroundConfiguration?.backgroundColor : .tertiarySystemBackground
+		parameters.backgroundColor = cell.isSelected ? cell.backgroundConfiguration?.backgroundColor : TimelineColors.background
 		if let insets = cell.backgroundConfiguration?.backgroundInsets {
 			bounds = bounds.inset(by: UIEdgeInsets(top: insets.top,
 												   left: -insets.leading - 4,
@@ -873,14 +871,16 @@ private extension MainTimelineViewController {
 		NotificationCenter.default.addObserver(self, selector: #selector(statusesDidChange(_:)), name: .StatusesDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleFeedIconImageDidChange(_:)), name: .feedIconImageDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleGrayscaleIconsDidChange(_:)), name: .grayscaleIconsDidChange, object: nil)
+		NotificationCenter.default.addObserver(self, selector: #selector(handleSelectionColorDidChange(_:)), name: .selectionColorDidChange, object: nil)
+		NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineUnreadIndicatorDidChange(_:)), name: .timelineUnreadIndicatorDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleAuthorAvatarImageDidChange(_:)), name: .authorAvatarImageDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(timelineIconSizeDidChange(_:)), name: .timelineIconSizeDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(timelineNumberOfLinesDidChange(_:)), name: .timelineNumberOfLinesDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineThumbnailsDisplayDidChange(_:)), name: .timelineThumbnailsDisplayDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineFadeReadArticlesDidChange(_:)), name: .timelineFadeReadArticlesDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleMarkReadBehaviorDidChange(_:)), name: .markReadBehaviorDidChange, object: nil)
-		NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineFeedNameAndDateAboveTitleDidChange(_:)), name: .timelineFeedNameAndDateAboveTitleDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineShowFullTitlesDidChange(_:)), name: .timelineShowFullTitlesDidChange, object: nil)
+		NotificationCenter.default.addObserver(self, selector: #selector(handleHideReadArticlesDidChange(_:)), name: .hideReadArticlesDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleThumbnailDidBecomeAvailable(_:)), name: .thumbnailDidBecomeAvailable, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleArticleThumbnailDownloadDidFail(_:)), name: .articleThumbnailDownloadDidFail, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleNetworkStatusDidChange(_:)), name: .networkStatusDidChange, object: nil)
@@ -919,9 +919,12 @@ private extension MainTimelineViewController {
 		var config = UICollectionLayoutListConfiguration(appearance: .plain)
 		config.headerMode = .none
 		config.footerMode = .supplementary
+		// An opaque section background would cover the collection view’s backgroundView.
+		config.backgroundColor = .clear
 		// System separators between rows, none above the first row or below the last. Each cell lines its separator up with its text.
 		config.itemSeparatorHandler = { [weak self] indexPath, sectionSeparatorConfiguration in
 			var separatorConfiguration = sectionSeparatorConfiguration
+			separatorConfiguration.color = TimelineColors.separator
 			separatorConfiguration.topSeparatorVisibility = .hidden
 			if let collectionView = self?.collectionView, indexPath.item == collectionView.numberOfItems(inSection: indexPath.section) - 1 {
 				separatorConfiguration.bottomSeparatorVisibility = .hidden
@@ -1088,6 +1091,7 @@ private extension MainTimelineViewController {
 		}
 		layout.configuration.contentInsetsReference = .safeArea
 		collectionView?.collectionViewLayout = layout
+		collectionView?.backgroundColor = TimelineColors.background
 	}
 
 	private func makeDataSource(_ collectionView: UICollectionView) -> UICollectionViewDiffableDataSource<Int, Article> {
@@ -1124,7 +1128,7 @@ private extension MainTimelineViewController {
 			showThumbnail = true
 			thumbnail = ThumbnailDownloader.shared.thumbnail(url: thumbnailURL, mode: thumbnailMode, feedName: article.feed?.nameForDisplay, articleTitle: article.title)
 		}
-		let cellData = MainTimelineCellData(article: article, showFeedName: showFeedNames, feedName: article.feed?.nameForDisplay, byline: article.byline(), iconImage: iconImage, showIcon: showIcon, numberOfLines: numberOfTextLines, iconSize: iconSize, thumbnail: thumbnail, showThumbnail: showThumbnail, thumbnailsDisplay: thumbnailsDisplay, fadesReadArticles: fadesReadArticles, feedNameAndDateAboveTitle: feedNameAndDateAboveTitle, showsFullTitles: showsFullTitles)
+		let cellData = MainTimelineCellData(article: article, showFeedName: showFeedNames, feedName: article.feed?.nameForDisplay, byline: article.byline(), iconImage: iconImage, showIcon: showIcon, numberOfLines: numberOfTextLines, iconSize: iconSize, thumbnail: thumbnail, showThumbnail: showThumbnail, thumbnailsDisplay: thumbnailsDisplay, fadesReadArticles: fadesReadArticles, showsFullTitles: showsFullTitles)
 		return cellData
 	}
 
@@ -1163,17 +1167,65 @@ private extension MainTimelineViewController {
 		updateToolbarProgressView()
 	}
 
-	func resetUI(resetScroll: Bool) {
-		let shouldShowFilterButton = coordinator?.shouldShowFilterButton() ?? false
-		navigationItem.rightBarButtonItem = shouldShowFilterButton ? filterButton : nil
+	/// Hidden for All Unread and search results, which don’t have a Hide Read Articles setting.
+	func updateFilterButton() {
+		guard let place = coordinator?.hideReadArticlesPlace else {
+			navigationItem.rightBarButtonItem = nil
+			return
+		}
 
 		if isReadArticlesFiltered {
 			filterButton.tintColor = Assets.Colors.primaryAccent
-			filterButton.accLabelText = NSLocalizedString("Selected - Filter Read Articles", comment: "Selected - Filter Read Articles")
+			filterButton.accLabelText = place.localizedShowCommand
 		} else {
 			filterButton.tintColor = .label
-			filterButton.accLabelText = NSLocalizedString("Filter Read Articles", comment: "Filter Read Articles")
+			filterButton.accLabelText = place.localizedHideCommand
 		}
+		filterButton.menu = hideReadArticlesMenu()
+		navigationItem.rightBarButtonItem = filterButton
+	}
+
+	/// Shown when long-pressing the filter button.
+	func hideReadArticlesMenu() -> UIMenu {
+		let actions = HideReadArticlesPlace.allCases.map { place in
+			UIAction(title: place.localizedName, state: AppDefaults.hidesReadArticles(in: place) ? .on : .off) { _ in
+				AppDefaults.toggleHidesReadArticles(in: place)
+			}
+		}
+		return UIMenu(title: HideReadArticlesPlace.localizedListTitle, children: actions)
+	}
+
+	/// Explains a timeline that’s empty because read articles are hidden.
+	func updateNoUnreadArticlesView() {
+		guard let collectionView else {
+			return
+		}
+		guard let coordinator, coordinator.didFetchTimelineArticles, coordinator.articles.isEmpty, isReadArticlesFiltered else {
+			collectionView.backgroundView = nil
+			return
+		}
+
+		var configuration = UIContentUnavailableConfiguration.empty()
+		configuration.text = NSLocalizedString("No Unread Articles", comment: "No Unread Articles")
+		// All Unread never shows read articles, so it has no button.
+		if let place = coordinator.hideReadArticlesPlace {
+			configuration.button = .bordered()
+			configuration.button.title = place.localizedShowCommand
+			configuration.buttonProperties.primaryAction = UIAction { _ in
+				AppDefaults.setHidesReadArticles(false, in: place)
+			}
+		}
+
+		if let noUnreadArticlesView = collectionView.backgroundView as? UIContentUnavailableView {
+			noUnreadArticlesView.configuration = configuration
+		} else {
+			collectionView.backgroundView = UIContentUnavailableView(configuration: configuration)
+		}
+	}
+
+	func resetUI(resetScroll: Bool) {
+		updateFilterButton()
+		updateNoUnreadArticlesView()
 
 		collectionView?.selectItem(at: nil, animated: false, scrollPosition: .top)
 
@@ -1222,6 +1274,8 @@ private extension MainTimelineViewController {
 		guard let dataSource else {
 			return
 		}
+
+		updateNoUnreadArticlesView()
 
 		var snapshot = NSDiffableDataSourceSnapshot<Int, Article>()
 		snapshot.appendSections([0])
@@ -1433,6 +1487,14 @@ private extension MainTimelineViewController {
 		queueReloadIfVisibleArticleMightShowIcon(in: notification)
 	}
 
+	@objc func handleSelectionColorDidChange(_ notification: Notification) {
+		updateVisibleCellConfigurations()
+	}
+
+	@objc func handleTimelineUnreadIndicatorDidChange(_ notification: Notification) {
+		updateVisibleCellConfigurations()
+	}
+
 	@objc func handleGrayscaleIconsDidChange(_ notification: Notification) {
 		Self.logger.debug("MainTimelineViewController: handleGrayscaleIconsDidChange")
 		guard showIcons else {
@@ -1480,14 +1542,6 @@ private extension MainTimelineViewController {
 		reloadVisibleCells()
 	}
 
-	@objc func handleTimelineFeedNameAndDateAboveTitleDidChange(_ notification: Notification) {
-		guard feedNameAndDateAboveTitle != AppDefaults.timelineFeedNameAndDateAboveTitle else {
-			return
-		}
-		feedNameAndDateAboveTitle = AppDefaults.timelineFeedNameAndDateAboveTitle
-		reloadAllCells()
-	}
-
 	@objc func handleTimelineShowFullTitlesDidChange(_ notification: Notification) {
 		guard showsFullTitles != AppDefaults.timelineShowFullTitles else {
 			return
@@ -1507,6 +1561,10 @@ private extension MainTimelineViewController {
 			}
 			cell.thumbnail = thumbnail
 		}
+	}
+
+	@objc func handleHideReadArticlesDidChange(_ notification: Notification) {
+		updateFilterButton()
 	}
 
 	@objc func handleArticleThumbnailDownloadDidFail(_ notification: Notification) {

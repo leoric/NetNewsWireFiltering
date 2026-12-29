@@ -18,8 +18,6 @@ extension Notification.Name {
 	static let toolbarDisplayModeDidChange = Notification.Name("ToolbarDisplayModeDidChangeNotification")
 	static let fullHeightSidebarDidChange = Notification.Name("FullHeightSidebarDidChangeNotification")
 	static let sidebarBackgroundDidChange = Notification.Name("SidebarBackgroundDidChangeNotification")
-	static let selectionColorDidChange = Notification.Name("SelectionColorDidChangeNotification")
-	static let timelineUnreadIndicatorDidChange = Notification.Name("TimelineUnreadIndicatorDidChangeNotification")
 }
 
 /// What the status bar’s count text shows. Clicking the text cycles through them.
@@ -65,10 +63,7 @@ extension AppDefaults.Key {
 	static let toolbarDisplayMode = "toolbarDisplayMode"
 	static let fullHeightSidebar = "fullHeightSidebar"
 	static let sidebarBackground = "sidebarBackground"
-	static let selectionColor = "selectionColor"
-	static let timelineUnreadIndicator = "timelineUnreadIndicator"
 	static let didConvertNSToolbarConfiguration = "didConvertNSToolbarConfiguration"
-	static let didMigrateHideReadArticles = "didMigrateHideReadArticles"
 
 	// Hidden prefs
 	static let showDebugMenu = "ShowDebugMenu"
@@ -343,31 +338,11 @@ extension AppDefaults {
 
 	static var sidebarBackground: SidebarBackground {
 		get {
-			SidebarBackground(rawValue: UserDefaults.standard.integer(forKey: Key.sidebarBackground)) ?? .niceBlue
+			SidebarBackground(rawValue: UserDefaults.standard.integer(forKey: Key.sidebarBackground)) ?? .system
 		}
 		set {
 			UserDefaults.standard.set(newValue.rawValue, forKey: Key.sidebarBackground)
 			NotificationCenter.default.post(name: .sidebarBackgroundDidChange, object: nil)
-		}
-	}
-
-	static var selectionColor: SelectionColor {
-		get {
-			SelectionColor(rawValue: UserDefaults.standard.integer(forKey: Key.selectionColor)) ?? .accentColor
-		}
-		set {
-			UserDefaults.standard.set(newValue.rawValue, forKey: Key.selectionColor)
-			NotificationCenter.default.post(name: .selectionColorDidChange, object: nil)
-		}
-	}
-
-	static var timelineUnreadIndicator: TimelineUnreadIndicator {
-		get {
-			TimelineUnreadIndicator(rawValue: UserDefaults.standard.integer(forKey: Key.timelineUnreadIndicator)) ?? .accentColor
-		}
-		set {
-			UserDefaults.standard.set(newValue.rawValue, forKey: Key.timelineUnreadIndicator)
-			NotificationCenter.default.post(name: .timelineUnreadIndicatorDidChange, object: nil)
 		}
 	}
 
@@ -377,15 +352,6 @@ extension AppDefaults {
 		}
 		set {
 			UserDefaults.standard.set(newValue, forKey: Key.didConvertNSToolbarConfiguration)
-		}
-	}
-
-	static var didMigrateHideReadArticles: Bool {
-		get {
-			UserDefaults.standard.bool(forKey: Key.didMigrateHideReadArticles)
-		}
-		set {
-			UserDefaults.standard.set(newValue, forKey: Key.didMigrateHideReadArticles)
 		}
 	}
 

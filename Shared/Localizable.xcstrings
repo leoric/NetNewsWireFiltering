@@ -541,17 +541,11 @@
     "Feed Inspector" : {
       "comment" : "Feed Inspector window title"
     },
-    "Feed Name and Date Above Title" : {
-      "comment" : "Timeline Layout: switch that shows the feed name and date above the title in the timeline"
-    },
     "Feeds" : {
       "comment" : "Feeds"
     },
     "Fetching" : {
       "comment" : "Fetching"
-    },
-    "Filter Read Articles" : {
-      "comment" : "Filter Read Articles"
     },
     "Filter Read Feeds" : {
       "comment" : "Filter Read Feeds"
@@ -625,6 +619,9 @@
     "Gradient" : {
       "comment" : "Gradient"
     },
+    "Gray" : {
+      "comment" : "Gray"
+    },
     "Grayscale Feed Icons" : {
       "comment" : "Grayscale Feed Icons"
     },
@@ -648,6 +645,9 @@
     },
     "Hide Read Articles" : {
       "comment" : "Command"
+    },
+    "Hide Read Articles In" : {
+      "comment" : "Hide Read Articles In"
     },
     "Hide Read Articles Automatically" : {
       "comment" : "Timeline Layout: switch that removes a read article from the timeline when the user leaves it, while read articles are hidden"
@@ -864,6 +864,9 @@
     "Multiple smart feeds" : {
       "comment" : "Status bar gear menu: header for a selection of several smart feeds"
     },
+    "Muted Accent Color" : {
+      "comment" : "Muted Accent Color"
+    },
     "Name" : {
       "comment" : "Name field placeholder"
     },
@@ -930,6 +933,9 @@
     },
     "No Errors Logged" : {
       "comment" : "Error log empty state"
+    },
+    "No Unread Articles" : {
+      "comment" : "No Unread Articles"
     },
     "None" : {
       "comment" : "None"
@@ -1163,9 +1169,6 @@
     "Select Next Up" : {
       "comment" : "Select Next Up"
     },
-    "Selected - Filter Read Articles" : {
-      "comment" : "Selected - Filter Read Articles"
-    },
     "Selected - Filter Read Feeds" : {
       "comment" : "Selected - Filter Read Feeds"
     },
@@ -1177,6 +1180,9 @@
     },
     "Selected - Star Article" : {
       "comment" : "Selected - Star Article"
+    },
+    "Selection Color" : {
+      "comment" : "Selection Color"
     },
     "Self-hosted" : {
       "comment" : "Self hosted Account"
@@ -1543,6 +1549,9 @@
     },
     "Unread Counts" : {
       "comment" : "Unread Counts"
+    },
+    "Unread Indicator" : {
+      "comment" : "Unread Indicator"
     },
     "Unrecognized account type." : {
       "comment" : "Bad account type"

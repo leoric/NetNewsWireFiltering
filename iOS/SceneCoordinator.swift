@@ -81,7 +81,15 @@ struct SidebarItemNode: Hashable, Sendable {
 	// Which Containers used to be expanded. Reset by rebuilding the sidebar.
 	private var lastExpandedContainers = Set<ContainerIdentifier>()
 
-	private let hidingReadArticlesState = HidingReadArticlesState()
+	/// Kept to tell which places changed.
+	private var placesHidingReadArticles = AppDefaults.placesHidingReadArticles {
+		didSet {
+			let changedPlaces = placesHidingReadArticles.symmetricDifference(oldValue)
+			if !changedPlaces.isEmpty {
+				hideReadArticlesSettingDidChange(in: changedPlaces)
+			}
+		}
+	}
 
 	private(set) var preSearchTimelineFeed: SidebarItem?
 	private var lastSearchString = ""
@@ -89,6 +97,8 @@ struct SidebarItemNode: Hashable, Sendable {
 	private(set) var isSearching: Bool = false
 	private var savedSearchArticles: ArticleArray?
 	private var savedSearchArticleIDs: Set<String>?
+	/// True when Hide Read Articles changed for the timeline that comes back when searching ends.
+	private var needsRefreshAfterSearching = false
 	private var isRestoringState = false
 
 	var isTimelineViewControllerPending = false
@@ -138,10 +148,12 @@ struct SidebarItemNode: Hashable, Sendable {
 	}
 
 	var isReadArticlesFiltered: Bool {
-		guard let sidebarItemID = timelineFeed?.sidebarItemID else {
-			return false
-		}
-		return hidingReadArticlesState.isHidingReadArticles(for: sidebarItemID)
+		timelineFeed?.hidesReadArticles(placesHidingReadArticles: AppDefaults.placesHidingReadArticles) ?? false
+	}
+
+	/// The place that Hide Read Articles applies to now.
+	var hideReadArticlesPlace: HideReadArticlesPlace? {
+		timelineFeed?.hideReadArticlesPlace
 	}
 
 	var timelineDefaultReadFilterType: ReadFilterType {
@@ -274,6 +286,9 @@ struct SidebarItemNode: Hashable, Sendable {
 		}
 	}
 
+	/// False from when the timeline is emptied for a new fetch until that fetch, or a later one, finishes.
+	private(set) var didFetchTimelineArticles = false
+
 	private(set) var articles = ArticleArray() {
 		didSet {
 			articleDictionaryNeedsUpdate = true
@@ -402,6 +417,7 @@ struct SidebarItemNode: Hashable, Sendable {
 		NotificationCenter.default.addObserver(self, selector: #selector(handleUnreadCountDisplaySettingDidChange(_:)), name: .unreadCountDisplaySettingDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineFeedIconsDisplayDidChange(_:)), name: .timelineFeedIconsDisplayDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleSidebarSmartFeedsVisibilityDidChange(_:)), name: .sidebarSmartFeedsVisibilityDidChange, object: nil)
+		NotificationCenter.default.addObserver(self, selector: #selector(handleHideReadArticlesDidChange(_:)), name: .hideReadArticlesDidChange, object: nil)
 
 		NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
 			Task { @MainActor in
@@ -426,8 +442,6 @@ struct SidebarItemNode: Hashable, Sendable {
 		} else {
 			expandedContainers = stateInfo.expandedContainers
 		}
-
-		hidingReadArticlesState.copy(from: stateInfo)
 
 		// Ensure the view is loaded so dataSource is initialized before rebuilding
 		_ = mainFeedCollectionViewController.view
@@ -720,6 +734,10 @@ struct SidebarItemNode: Hashable, Sendable {
 	}
 
 	/// Clears the selection when the selected smart feed is hidden, the same as on Mac.
+	@objc func handleHideReadArticlesDidChange(_ notification: Notification) {
+		placesHidingReadArticles = AppDefaults.placesHidingReadArticles
+	}
+
 	@objc func handleSidebarSmartFeedsVisibilityDidChange(_ notification: Notification) {
 		rebuildBackingStores(completion: {
 			guard let timelineFeed = self.timelineFeed, let sidebarItemID = timelineFeed.sidebarItemID, SmartFeedsController.shared.find(by: sidebarItemID) != nil, !SmartFeedsController.shared.isShown(timelineFeed) else {
@@ -844,7 +862,6 @@ struct SidebarItemNode: Hashable, Sendable {
 	// MARK: API
 
 	func didEnterBackground() {
-		hidingReadArticlesState.save()
 		saveExpandedContainers()
 	}
 
@@ -1031,19 +1048,25 @@ struct SidebarItemNode: Hashable, Sendable {
 		mainFeedCollectionViewController?.updateUI()
 	}
 
-	func shouldShowFilterButton() -> Bool {
-		guard let sidebarItemID = timelineFeed?.sidebarItemID else {
-			return false
-		}
-		return hidingReadArticlesState.canToggleHidingReadArticles(for: sidebarItemID)
-	}
-
 	func toggleReadArticlesFilter() {
-		guard let sidebarItemID = timelineFeed?.sidebarItemID else {
+		guard let hideReadArticlesPlace else {
 			return
 		}
-		hidingReadArticlesState.toggleHidingReadArticles(for: sidebarItemID)
-		refreshTimeline(resetScroll: false)
+		AppDefaults.toggleHidesReadArticles(in: hideReadArticlesPlace)
+	}
+
+	private func hideReadArticlesSettingDidChange(in changedPlaces: Set<HideReadArticlesPlace>) {
+		if isSearching, let preSearchPlace = preSearchTimelineFeed?.hideReadArticlesPlace, changedPlaces.contains(preSearchPlace) {
+			needsRefreshAfterSearching = true
+		}
+		if let hideReadArticlesPlace, changedPlaces.contains(hideReadArticlesPlace) {
+			// Behind Settings, selecting the next article would mark an unseen article read.
+			refreshTimeline(resetScroll: false, keepingCurrentArticle: keepsCurrentArticleInTimeline || isSettingsPresented)
+		}
+	}
+
+	private var isSettingsPresented: Bool {
+		rootSplitViewController.presentedViewController is UIHostingController<SettingsView>
 	}
 
 	func nodeFor(sidebarItemID: SidebarItemIdentifier) -> Node? {
@@ -1088,9 +1111,7 @@ struct SidebarItemNode: Hashable, Sendable {
 		return 0
 	}
 
-	func refreshTimeline(resetScroll: Bool) {
-		// Decided once, so a layout change during the fetch can’t split the decision.
-		let keepsCurrentArticle = keepsCurrentArticleInTimeline
+	func refreshTimeline(resetScroll: Bool, keepingCurrentArticle keepsCurrentArticle: Bool) {
 		let oldArticles = articles
 		fetchAndReplaceArticlesAsync(animated: true, emptyFirst: false, keepingCurrentArticle: keepsCurrentArticle) {
 			self.mainTimelineViewController?.reinitializeArticles(resetScroll: resetScroll)
@@ -1365,6 +1386,7 @@ struct SidebarItemNode: Hashable, Sendable {
 
 	func beginSearching() {
 		isSearching = true
+		needsRefreshAfterSearching = false
 		preSearchTimelineFeed = timelineFeed
 		savedSearchArticles = articles
 		savedSearchArticleIDs = Set(articles.map { $0.articleID })
@@ -1379,6 +1401,7 @@ struct SidebarItemNode: Hashable, Sendable {
 			emptyTheTimeline()
 			timelineFeed = oldTimelineFeed
 			mainTimelineViewController?.reinitializeArticles(resetScroll: true)
+			didFetchTimelineArticles = true
 			replaceArticles(with: savedSearchArticles!, animated: true)
 		} else {
 			setTimelineFeed(nil, animated: true)
@@ -1390,6 +1413,10 @@ struct SidebarItemNode: Hashable, Sendable {
 		savedSearchArticleIDs = nil
 		savedSearchArticles = nil
 		selectArticle(nil)
+		if needsRefreshAfterSearching {
+			needsRefreshAfterSearching = false
+			refreshTimeline(resetScroll: false, keepingCurrentArticle: keepsCurrentArticleInTimeline)
+		}
 		mainTimelineViewController?.focus()
 	}
 
@@ -2711,6 +2738,7 @@ private extension SceneCoordinator {
 		// Example: we have the Today feed selected, and the calendar day just changed.
 		cancelPendingAsyncFetches()
 		if emptyFirst {
+			didFetchTimelineArticles = false
 			emptyTheTimeline()
 		} else if keepingCurrentArticle, let article = currentArticle, let account = article.account {
 			// The read filter would otherwise drop the article that’s showing.
@@ -2742,11 +2770,12 @@ private extension SceneCoordinator {
 		cancelPendingAsyncFetches()
 
 		let fetchers = representedObjects.compactMap { $0 as? ArticleFetcher }
-		let fetchOperation = FetchRequestOperation(id: fetchSerialNumber, hidingReadArticlesState: hidingReadArticlesState, fetchers: fetchers, findsThumbnailURLs: AppDefaults.timelineThumbnailsDisplay.thumbnailMode != nil) { [weak self] (articles, operation) in
+		let fetchOperation = FetchRequestOperation(id: fetchSerialNumber, placesHidingReadArticles: AppDefaults.placesHidingReadArticles, fetchers: fetchers, findsThumbnailURLs: AppDefaults.timelineThumbnailsDisplay.thumbnailMode != nil) { [weak self] (articles, operation) in
 			precondition(Thread.isMainThread)
 			guard !operation.isCanceled, let strongSelf = self, operation.id == strongSelf.fetchSerialNumber else {
 				return
 			}
+			strongSelf.didFetchTimelineArticles = true
 			completion(articles)
 		}
 
