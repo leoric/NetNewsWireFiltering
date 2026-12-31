@@ -63,6 +63,17 @@ struct SidebarItemNode: Hashable, Sendable {
 
 	private var rootSplitViewController: RootSplitViewController!
 
+	/// Holds the feeds list, timeline, and article view when the split view is collapsed.
+	private let compactNavigationController = UINavigationController()
+	/// The latest column requested during a transition, to show when the transition ends.
+	private var pendingCompactColumn: UISplitViewController.Column?
+	/// Hold the same view controllers, one each, when the split view is expanded.
+	private let columnNavigationControllers: [UISplitViewController.Column: UINavigationController] = [
+		.primary: UINavigationController(),
+		.supplementary: UINavigationController(),
+		.secondary: UINavigationController()
+	]
+
 	private var mainFeedCollectionViewController: MainFeedCollectionViewController!
 	private var mainTimelineViewController: MainTimelineViewController?
 	private var articleViewController: ArticleViewController?
@@ -101,9 +112,6 @@ struct SidebarItemNode: Hashable, Sendable {
 	private var needsRefreshAfterSearching = false
 	private var isRestoringState = false
 
-	var isTimelineViewControllerPending = false
-	var isArticleViewControllerPending = false
-
 	/// `Bool` to track whether a refresh is scheduled.
 	private var isNavigationBarSubtitleRefreshScheduled: Bool = false
 
@@ -136,6 +144,20 @@ struct SidebarItemNode: Hashable, Sendable {
 
 	var isRootSplitCollapsed: Bool {
 		return rootSplitViewController.isCollapsed
+	}
+
+	/// True when the feeds list, timeline, and article view are in the compact navigation controller.
+	var isUsingCompactNavigation: Bool {
+		mainFeedCollectionViewController?.navigationController === compactNavigationController
+	}
+
+	/// The selected feed or folder. Searching sets `timelineFeed` to nil until it ends, but doesn’t change this.
+	var selectedSidebarItemID: SidebarItemIdentifier? {
+		(preSearchTimelineFeed ?? timelineFeed)?.sidebarItemID
+	}
+
+	var markAllAsReadButton: UIBarButtonItem? {
+		mainTimelineViewController?.markAllAsReadButton
 	}
 
 	// In collapsed mode, the article view is in the window only while it’s on top of the navigation stack.
@@ -385,16 +407,22 @@ struct SidebarItemNode: Hashable, Sendable {
 
 		self.mainFeedCollectionViewController = rootSplitViewController.viewController(for: .primary) as? MainFeedCollectionViewController
 		self.mainFeedCollectionViewController.coordinator = self
-		self.mainFeedCollectionViewController?.navigationController?.delegate = self
 		updateNavigationBarSubtitles(nil)
 
 		self.mainTimelineViewController = rootSplitViewController.viewController(for: .supplementary) as? MainTimelineViewController
 		self.mainTimelineViewController?.coordinator = self
-		self.mainTimelineViewController?.navigationController?.delegate = self
 
 		self.articleViewController = rootSplitViewController.viewController(for: .secondary) as? ArticleViewController
 		self.articleViewController?.coordinator = self
-		self.articleViewController?.navigationController?.delegate = self
+
+		// Without these, the split view would create its own navigation controllers later, and we couldn’t move view controllers out of them.
+		for (column, navigationController) in columnNavigationControllers {
+			if let viewController = rootSplitViewController.viewController(for: column) {
+				navigationController.setViewControllers([viewController], animated: false)
+				rootSplitViewController.setViewController(navigationController, for: column)
+			}
+		}
+		self.rootSplitViewController.setViewController(compactNavigationController, for: .compact)
 
 		for sectionNode in treeController.rootNode.childNodes {
 			markExpanded(sectionNode)
@@ -1018,13 +1046,10 @@ struct SidebarItemNode: Hashable, Sendable {
 	/// When only the article view is showing — iPhone layout, or full-screen on iPad — the article stays open, and in the timeline, whatever the setting.
 	/// During navigation, changing the selection would collide with the push that’s underway.
 	private var keepsCurrentArticleInTimeline: Bool {
-		if AppDefaults.timelineKeepSelectedArticles || isNavigationDisabled {
+		if AppDefaults.timelineKeepSelectedArticles || isNavigationDisabled || isRootSplitCollapsed {
 			return true
 		}
-		if !isRootSplitCollapsed {
-			return rootSplitViewController.displayMode == .secondaryOnly
-		}
-		return isArticleViewControllerShowing || isArticleViewControllerPending
+		return rootSplitViewController.displayMode == .secondaryOnly
 	}
 
 	private var isTimelineStarredFeed: Bool {
@@ -1322,7 +1347,6 @@ struct SidebarItemNode: Hashable, Sendable {
 		activityManager.reading(feed: timelineFeed, article: article)
 
 		if article == nil {
-			isArticleViewControllerPending = false
 			articleViewController?.article = nil
 			if changingColumns {
 				rootSplitViewController.showColumn(.supplementary)
@@ -1331,15 +1355,8 @@ struct SidebarItemNode: Hashable, Sendable {
 			return
 		}
 
-		if !isNavigationDisabled, rootSplitViewController.isCollapsed, !isArticleViewControllerShowing {
-			// A push will follow — set to false in ArticleViewController.viewDidAppear.
-			// <https://github.com/Ranchero-Software/NetNewsWire/issues/5417>
-			isArticleViewControllerPending = true
-		}
-
 		if changingColumns {
 			rootSplitViewController.showColumn(.secondary)
-			mainTimelineViewController?.didPushArticleViewController = true
 		}
 
 		// Mark article as read before navigating to it, so the read status does not flash unread/read on display
@@ -1352,6 +1369,46 @@ struct SidebarItemNode: Hashable, Sendable {
 		if let isShowingExtractedArticle = isShowingExtractedArticle, let articleWindowScrollY = articleWindowScrollY {
 			articleViewController?.restoreScrollPosition = (isShowingExtractedArticle, articleWindowScrollY)
 		}
+	}
+
+	/// Clears the article the user navigated back from, unless another article was selected during the transition.
+	/// <https://github.com/Ranchero-Software/NetNewsWire/issues/5417>
+	func didReturnToTimeline(from previousArticle: Article?) {
+		guard UIApplication.shared.applicationState != .background, !isRestoringState else {
+			return
+		}
+		guard compactNavigationController.topViewController === mainTimelineViewController else {
+			return
+		}
+		guard currentArticle?.articleID == previousArticle?.articleID, currentArticle?.accountID == previousArticle?.accountID else {
+			return
+		}
+
+		selectArticle(nil, animations: [.scroll, .select, .navigation], changingColumns: false)
+
+		// Restore any bars hidden by the article view.
+		showStatusBar()
+		mainTimelineViewController?.navigationController?.setNavigationBarHidden(false, animated: true)
+		mainTimelineViewController?.navigationController?.setToolbarHidden(false, animated: true)
+	}
+
+	/// Clears the feed the user navigated back from, unless another feed was selected during the transition.
+	/// <https://github.com/Ranchero-Software/NetNewsWire/issues/5417>
+	func didReturnToFeeds(from previousSidebarItemID: SidebarItemIdentifier?) {
+		guard UIApplication.shared.applicationState != .background, !isRestoringState else {
+			return
+		}
+		guard compactNavigationController.topViewController === mainFeedCollectionViewController else {
+			return
+		}
+		guard selectedSidebarItemID == previousSidebarItemID else {
+			return
+		}
+
+		activityManager.invalidateCurrentActivities()
+		// The article is still selected when going back past the timeline. Clear it without showing the timeline.
+		selectArticle(nil, changingColumns: false)
+		selectFeed(nil, animations: [.scroll, .select, .navigation])
 	}
 
 	/// Selecting the current article while the article view isn’t showing should show it again.
@@ -1374,7 +1431,6 @@ struct SidebarItemNode: Hashable, Sendable {
 		Article: \(article.title ?? "(no title)") [\(article.articleID)]
 		Feed: \(article.feed?.nameForDisplay ?? "(unknown)")
 		Timeline: \(timelineFeed?.nameForDisplay ?? "(none)")
-		isArticleViewControllerPending: \(isArticleViewControllerPending)
 		isRestoringState: \(isRestoringState)
 		isNavigationDisabled: \(isNavigationDisabled)
 		Navigation stack depth: \(navigationStackDepth)
@@ -1959,31 +2015,126 @@ struct SidebarItemNode: Hashable, Sendable {
 
 }
 
+// MARK: Compact Navigation
+
+extension SceneCoordinator {
+
+	/// Shows the column by pushing or popping in the compact navigation controller.
+	func showCompactColumn(_ column: UISplitViewController.Column) {
+		// Pushing during a transition can trigger a UIKit assertion.
+		if let transitionCoordinator = compactNavigationController.transitionCoordinator {
+			pendingCompactColumn = column
+			transitionCoordinator.animate(alongsideTransition: nil) { _ in
+				// Only the first completion finds a pending column, so the stack changes just once.
+				guard let pendingColumn = self.pendingCompactColumn else {
+					return
+				}
+				self.pendingCompactColumn = nil
+				self.setCompactStack(topColumn: pendingColumn, animated: true)
+			}
+		} else {
+			pendingCompactColumn = nil
+			setCompactStack(topColumn: column, animated: UIView.areAnimationsEnabled)
+		}
+	}
+
+	private func setCompactStack(topColumn: UISplitViewController.Column, animated: Bool) {
+		guard isUsingCompactNavigation else {
+			return
+		}
+		let viewControllers = compactViewControllers(topColumn: topColumn)
+		if compactNavigationController.viewControllers != viewControllers {
+			compactNavigationController.setViewControllers(viewControllers, animated: animated)
+		}
+	}
+
+	private func compactViewControllers(topColumn: UISplitViewController.Column) -> [UIViewController] {
+		let viewControllers: [UIViewController?] = switch topColumn {
+		case .secondary:
+			[mainFeedCollectionViewController, mainTimelineViewController, articleViewController]
+		case .supplementary:
+			[mainFeedCollectionViewController, mainTimelineViewController]
+		default:
+			[mainFeedCollectionViewController]
+		}
+		return viewControllers.compactMap { $0 }
+	}
+
+	/// The column to show on collapsing.
+	private var topColumnForSelection: UISplitViewController.Column {
+		if currentArticle != nil {
+			return .secondary
+		}
+		if currentFeedIndexPath != nil || isSearching {
+			return .supplementary
+		}
+		return .primary
+	}
+
+	// A view controller must leave one navigation controller before joining another.
+	private func moveViewControllersToCompact() {
+		guard !isUsingCompactNavigation else {
+			return
+		}
+		mainTimelineViewController?.preserveScrollPosition(alongside: rootSplitViewController.transitionCoordinator)
+
+		for navigationController in columnNavigationControllers.values {
+			navigationController.setViewControllers([], animated: false)
+		}
+		compactNavigationController.setViewControllers(compactViewControllers(topColumn: topColumnForSelection), animated: false)
+	}
+
+	private func moveViewControllersToColumns() {
+		guard isUsingCompactNavigation else {
+			return
+		}
+		mainTimelineViewController?.preserveScrollPosition(alongside: rootSplitViewController.transitionCoordinator)
+
+		compactNavigationController.setViewControllers([], animated: false)
+		// A full-screen article may have left the bar hidden.
+		compactNavigationController.setNavigationBarHidden(false, animated: false)
+
+		let viewControllers: [UISplitViewController.Column: UIViewController?] = [
+			.primary: mainFeedCollectionViewController,
+			.supplementary: mainTimelineViewController,
+			.secondary: articleViewController
+		]
+		for (column, viewController) in viewControllers {
+			if let viewController {
+				columnNavigationControllers[column]?.setViewControllers([viewController], animated: false)
+			}
+		}
+	}
+
+	/// Moving a view controller to another navigation controller can lose first responder status.
+	private func restoreFocusAfterMoving() {
+		// Don’t take the keyboard from the search field or a sheet.
+		guard !isSearching, rootSplitViewController.presentedViewController == nil else {
+			return
+		}
+		if isUsingCompactNavigation {
+			compactNavigationController.topViewController?.becomeFirstResponder()
+		} else {
+			resetFocus()
+		}
+	}
+
+}
+
 // MARK: UISplitViewControllerDelegate
 
 extension SceneCoordinator: UISplitViewControllerDelegate {
 
+	// UIKit asks this before collapsing.
 	func splitViewController(_ svc: UISplitViewController, topColumnForCollapsingToProposedTopColumn proposedTopColumn: UISplitViewController.Column) -> UISplitViewController.Column {
-		switch proposedTopColumn {
-		case .supplementary:
-			if currentFeedIndexPath != nil {
-				return .supplementary
-			} else {
-				return .primary
-			}
-		case .secondary:
-			if currentArticle != nil {
-				return .secondary
-			} else {
-				if currentFeedIndexPath != nil {
-					return .supplementary
-				} else {
-					return .primary
-				}
-			}
-		default:
-			return .primary
-		}
+		moveViewControllersToCompact()
+		return .compact
+	}
+
+	// UIKit asks this before expanding.
+	func splitViewController(_ svc: UISplitViewController, displayModeForExpandingToProposedDisplayMode proposedDisplayMode: UISplitViewController.DisplayMode) -> UISplitViewController.DisplayMode {
+		moveViewControllersToColumns()
+		return proposedDisplayMode
 	}
 
 	func splitViewController(_ svc: UISplitViewController, willChangeTo displayMode: UISplitViewController.DisplayMode) {
@@ -2000,53 +2151,17 @@ extension SceneCoordinator: UISplitViewControllerDelegate {
 	}
 
 	func splitViewControllerDidCollapse(_ svc: UISplitViewController) {
+		moveViewControllersToCompact()
 		mainFeedCollectionViewController?.splitViewStateDidChange()
 		mainTimelineViewController?.splitViewStateDidChange()
+		restoreFocusAfterMoving()
 	}
 
 	func splitViewControllerDidExpand(_ svc: UISplitViewController) {
+		moveViewControllersToColumns()
 		mainFeedCollectionViewController?.splitViewStateDidChange()
 		mainTimelineViewController?.splitViewStateDidChange()
-	}
-
-}
-
-// MARK: UINavigationControllerDelegate
-
-extension SceneCoordinator: UINavigationControllerDelegate {
-
-	func navigationController(_ navigationController: UINavigationController, didShow viewController: UIViewController, animated: Bool) {
-		guard UIApplication.shared.applicationState != .background else {
-			return
-		}
-
-		guard rootSplitViewController.isCollapsed else {
-			return
-		}
-
-		// If we are showing the Feeds and only the feeds start clearing stuff
-		if viewController === mainFeedCollectionViewController && !isTimelineViewControllerPending {
-			activityManager.invalidateCurrentActivities()
-			selectFeed(nil, animations: [.scroll, .select, .navigation])
-			return
-		}
-
-		// If we are using a phone and navigate away from the detail, clear up the article resources (including activity).
-		// Don’t clear it if we have pushed an ArticleViewController, but don’t yet see it on the navigation stack.
-		// This happens when we are going to the next unread and we need to grab another timeline to continue.  The
-		// ArticleViewController will be pushed, but we will briefly show the Timeline.  Don’t clear things out when that happens.
-		// Also skip during state restoration so we don’t clear the restored article.
-		if viewController === mainTimelineViewController && rootSplitViewController.isCollapsed && !isArticleViewControllerPending && !isRestoringState {
-			currentArticle = nil
-			mainTimelineViewController?.updateArticleSelection(animations: [.scroll, .select, .navigation])
-			activityManager.invalidateReading()
-
-			// Restore any bars hidden by the article controller
-			showStatusBar()
-			navigationController.setNavigationBarHidden(false, animated: true)
-			navigationController.setToolbarHidden(false, animated: true)
-			return
-		}
+		restoreFocusAfterMoving()
 	}
 
 }
@@ -2060,50 +2175,18 @@ private extension SceneCoordinator {
 	// case where all columns are already visible.
 	// <https://github.com/Ranchero-Software/NetNewsWire/issues/3138>
 	func revealColumn(_ column: UISplitViewController.Column, thenFocus focus: @escaping @MainActor () -> Void) {
-		if isRootSplitCollapsed {
-			revealColumnInCollapsedMode(column, thenFocus: focus)
+		if isUsingCompactNavigation {
+			guard !isNavigationDisabled else {
+				return
+			}
+			rootSplitViewController.showColumn(column)
+			focusWhenTransitionCompletes(in: compactNavigationController, thenFocus: focus)
 		} else {
 			rootSplitViewController.showColumn(column, bypassDisplayModeRestriction: true)
 			// Defer focus so becomeFirstResponder targets the revealed column, not the outgoing one.
 			Task { @MainActor in
 				focus()
 			}
-		}
-	}
-
-	func revealColumnInCollapsedMode(_ column: UISplitViewController.Column, thenFocus focus: @escaping @MainActor () -> Void) {
-		guard !isNavigationDisabled, let navController = mainFeedCollectionViewController.navigationController else {
-			return
-		}
-		let targetViewController: UIViewController?
-		switch column {
-		case .primary:
-			targetViewController = mainFeedCollectionViewController
-		case .supplementary:
-			targetViewController = mainTimelineViewController
-		case .secondary:
-			targetViewController = articleViewController
-		default:
-			targetViewController = nil
-		}
-		guard let targetViewController else {
-			return
-		}
-
-		if navController.topViewController === targetViewController {
-			// Already on the destination column — just move focus.
-			Task { @MainActor in
-				focus()
-			}
-		} else if navController.viewControllers.contains(targetViewController) {
-			// Backward navigation. The pop fires navigationController(_:didShow:), which performs
-			// the existing collapsed-mode cleanup. Don’t duplicate that here.
-			navController.popToViewController(targetViewController, animated: true)
-			focusWhenTransitionCompletes(in: navController, thenFocus: focus)
-		} else {
-			// Forward navigation — push the destination column onto the stack.
-			rootSplitViewController.showColumn(column, bypassDisplayModeRestriction: true)
-			focusWhenTransitionCompletes(in: navController, thenFocus: focus)
 		}
 	}
 

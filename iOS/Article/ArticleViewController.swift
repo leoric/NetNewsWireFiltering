@@ -257,14 +257,12 @@ final class ArticleViewController: UIViewController {
 		if #available(iOS 26, *) {
 			navigationController?.navigationBar.topItem?.subtitle = nil
 		}
-		coordinator.isArticleViewControllerPending = false
 		// Scoped to the article screen — restored in viewDidDisappear.
-		if let parentNavController = navigationController?.parent as? UINavigationController,
-			let gestureRecognizer = parentNavController.interactivePopGestureRecognizer {
+		if coordinator.isUsingCompactNavigation, let navigationController, let gestureRecognizer = navigationController.interactivePopGestureRecognizer {
 			if gestureRecognizer.delegate !== poppableDelegate {
 				originalPopGestureRecognizerDelegate = gestureRecognizer.delegate
 			}
-			poppableDelegate.navigationController = parentNavController
+			poppableDelegate.navigationController = navigationController
 			gestureRecognizer.delegate = poppableDelegate
 		}
 		updateContentPopGestureRecognizer()
@@ -367,8 +365,7 @@ final class ArticleViewController: UIViewController {
 	}
 
 	@objc func willEnterForeground(_ note: Notification) {
-		// Off screen, this view’s navigation controller isn’t nested in the sidebar’s, and hiding its
-		// own bar then keeps UIKit from hiding it when nesting, which triggers a UINavigationBar assertion.
+		// Off screen, this would hide the status bar over the timeline or feeds list.
 		guard viewIfLoaded?.window != nil else {
 			return
 		}

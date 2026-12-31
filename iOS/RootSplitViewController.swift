@@ -55,6 +55,11 @@ final class RootSplitViewController: UISplitViewController {
 	func showColumn(_ column: UISplitViewController.Column, bypassDisplayModeRestriction: Bool = false) {
 		guard !coordinator.isNavigationDisabled else { return }
 
+		if coordinator.isUsingCompactNavigation {
+			coordinator.showCompactColumn(column)
+			return
+		}
+
 		/// Always show the column on iPhone
 		if UIDevice.current.userInterfaceIdiom == .phone {
 			show(column)
@@ -126,7 +131,7 @@ final class RootSplitViewController: UISplitViewController {
 
 		// Anchor to the Mark All as Read button (keyboard shortcut has no source view).
 		// <https://github.com/Ranchero-Software/NetNewsWire/issues/5370>
-		if let markAllAsReadButton = (viewController(for: .supplementary) as? MainTimelineViewController)?.markAllAsReadButton {
+		if let markAllAsReadButton = coordinator.markAllAsReadButton {
 			MarkAsReadAlertController.confirm(self, confirmTitle: title, sourceType: markAllAsReadButton, completion: completion)
 		} else {
 			MarkAsReadAlertController.confirm(self, confirmTitle: title, sourceType: view as UIView, completion: completion)

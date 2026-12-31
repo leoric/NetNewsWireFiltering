@@ -79,8 +79,10 @@ final class MainFeedCollectionViewController: UICollectionViewController, Undoab
 	/// On iPhone, this property is used to prevent the user from selecting a new feed while the current feed is being deselected.
 	/// While `isAnimating` is `true`, `shouldSelectItemAt()` will not allow new selection.
 	/// The value is set to `true` in `viewWillAppear(_:)` if a feed is selected, and reset to `false` in
-	/// `viewDidAppear(_:)` after a delay to allow the deselection animation to complete.
+	/// `viewDidAppear(_:)`.
 	private var isAnimating: Bool = false
+	/// The selected feed or folder when this view last started to appear.
+	private var previousSidebarItemID: SidebarItemIdentifier?
 	private var isToolbarConfigured: Bool = false
 
 	// Serialized snapshot updates — see enqueueSidebarUpdate below.
@@ -154,6 +156,7 @@ final class MainFeedCollectionViewController: UICollectionViewController, Undoab
 		configureToolbarWithProgressView()
 		updateUI()
 		super.viewWillAppear(animated)
+		previousSidebarItemID = coordinator.selectedSidebarItemID
 
 		if traitCollection.userInterfaceIdiom == .phone {
 			self.navigationController?.navigationBar.prefersLargeTitles = true
@@ -182,27 +185,9 @@ final class MainFeedCollectionViewController: UICollectionViewController, Undoab
 
 	override func viewDidAppear(_ animated: Bool) {
 		super.viewDidAppear(animated)
-		self.deselectIfNeccessary()
-	}
-
-	func deselectIfNeccessary() {
-		guard traitCollection.userInterfaceIdiom == .phone else {
-			return
-		}
-
-		defer {
-			self.isAnimating = false
-		}
-
-		// Rotating a Pro Max to landscape expands the split view — wait for the transition to settle.
-		// <https://github.com/Ranchero-Software/NetNewsWire/issues/5043>
-		DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-			// Deselect only when the feeds list is full screen.
-			// <https://github.com/Ranchero-Software/NetNewsWire/issues/4691>
-			if self.coordinator.isRootSplitCollapsed, self.collectionView.indexPathsForSelectedItems?.first != nil {
-				self.coordinator.selectSidebarItem(indexPath: nil, animations: [.select])
-			}
-		}
+		isAnimating = false
+		coordinator.didReturnToFeeds(from: previousSidebarItemID)
+		previousSidebarItemID = nil
 	}
 
 	func registerForNotifications() {
@@ -283,6 +268,10 @@ final class MainFeedCollectionViewController: UICollectionViewController, Undoab
 						}
 
 						if let action = self.copyHomePageAlertAction(indexPath: indexPath, completion: completion) {
+							alert.addAction(action)
+						}
+
+						if let action = self.validateFeedAlertAction(indexPath: indexPath, completion: completion) {
 							alert.addAction(action)
 						}
 
@@ -1160,6 +1149,10 @@ extension MainFeedCollectionViewController {
 				menuElements.append(UIMenu(title: "", options: .displayInline, children: pageActions))
 			}
 
+			if let validateFeedAction = self.validateFeedAction(indexPath: indexPath) {
+				menuElements.append(UIMenu(title: "", options: .displayInline, children: [validateFeedAction]))
+			}
+
 			if let markAllAction = self.markAllAsReadAction(indexPath: indexPath) {
 				menuElements.append(UIMenu(title: "", options: .displayInline, children: [markAllAction]))
 			}
@@ -1295,6 +1288,40 @@ extension MainFeedCollectionViewController {
 			completion(true)
 		}
 		return action
+	}
+
+	func validateFeedAction(indexPath: IndexPath) -> UIAction? {
+		guard let feed = dataSource.itemIdentifier(for: indexPath)?.node.representedObject as? Feed else {
+			return nil
+		}
+
+		let title = NSLocalizedString("Validate Feed", comment: "Validate Feed")
+		let action = UIAction(title: title, image: Assets.Images.validateFeed) { [weak self] _ in
+			self?.openValidator(for: feed)
+		}
+		return action
+	}
+
+	func validateFeedAlertAction(indexPath: IndexPath, completion: @escaping (Bool) -> Void) -> UIAlertAction? {
+		guard let feed = dataSource.itemIdentifier(for: indexPath)?.node.representedObject as? Feed else {
+			return nil
+		}
+
+		let title = NSLocalizedString("Validate Feed", comment: "Validate Feed")
+		let action = UIAlertAction(title: title, style: .default) { [weak self] _ in
+			self?.openValidator(for: feed)
+			completion(true)
+		}
+		return action
+	}
+
+	func openValidator(for feed: Feed) {
+		Task {
+			guard let validatorURL = await FeedValidator.validatorURL(feedURL: feed.url) else {
+				return
+			}
+			await UIApplication.shared.open(validatorURL, options: [:])
+		}
 	}
 
 	func markAllAsReadAlertAction(indexPath: IndexPath, completion: @escaping (Bool) -> Void) -> UIAlertAction? {

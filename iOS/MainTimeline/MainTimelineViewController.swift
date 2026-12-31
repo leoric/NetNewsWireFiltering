@@ -48,7 +48,8 @@ final class MainTimelineViewController: UIViewController, UndoableCommandRunner 
 	private lazy var refreshBarItem = UIBarButtonItem(customView: refreshProgressView)
 	private var isToolbarProgressViewShowing = false
 	private var dataSource: UICollectionViewDiffableDataSource<Int, Article>?
-	var didPushArticleViewController = false
+	/// The current article when this view last started to appear.
+	private var previousArticle: Article?
 
 	private var timelineFeed: SidebarItem? {
 		assert(coordinator != nil)
@@ -68,15 +69,6 @@ final class MainTimelineViewController: UIViewController, UndoableCommandRunner 
 	private var currentArticle: Article? {
 		assert(coordinator != nil)
 		return coordinator?.currentArticle
-	}
-
-	private var isTimelineViewControllerPending: Bool {
-		get {
-			coordinator?.isTimelineViewControllerPending ?? false
-		}
-		set {
-			coordinator?.isTimelineViewControllerPending = newValue
-		}
 	}
 
 	private var timelineIconImage: IconImage? {
@@ -226,11 +218,10 @@ final class MainTimelineViewController: UIViewController, UndoableCommandRunner 
 
 		applyChanges(animated: false)
 
-		// Disable swipe back on iPad Mice
-		guard let gesture = self.navigationController?.interactivePopGestureRecognizer as? UIPanGestureRecognizer else {
-			return
+		// Disable swipe back on iPad Mice. The compact navigation controller’s gesture is shared with the article view, so leave it alone.
+		if coordinator?.isUsingCompactNavigation != true, let gesture = navigationController?.interactivePopGestureRecognizer as? UIPanGestureRecognizer {
+			gesture.allowedScrollTypesMask = []
 		}
-		gesture.allowedScrollTypesMask = []
 
 		navigationItem.title = nil // Don’t let "Timeline" accidentally show
 		navigationItem.largeTitleDisplayMode = .never
@@ -252,12 +243,8 @@ final class MainTimelineViewController: UIViewController, UndoableCommandRunner 
 		Self.logger.debug("MainTimelineViewController: viewWillAppear")
 
 		super.viewWillAppear(animated)
+		previousArticle = currentArticle
 		self.navigationController?.isToolbarHidden = false
-
-		// If the nav bar is hidden, fade it in to avoid it showing stuff as it is getting laid out
-		if navigationController?.navigationBar.isHidden ?? false {
-			navigationController?.navigationBar.alpha = 0
-		}
 
 		// Re-assert small title in case the shared iPhone nav bar was left in large mode.
 		// <https://github.com/Ranchero-Software/NetNewsWire/issues/5141>
@@ -275,41 +262,8 @@ final class MainTimelineViewController: UIViewController, UndoableCommandRunner 
 		Self.logger.debug("MainTimelineViewController: viewDidAppear")
 
 		super.viewDidAppear(animated)
-		isTimelineViewControllerPending = false
-		if navigationController?.navigationBar.alpha == 0 {
-			UIView.animate(withDuration: 0.5) {
-				self.navigationController?.navigationBar.alpha = 1
-			}
-		}
-
-		// Deselect only when returning from article navigation, and not while
-		// another article push is in flight.
-		// <https://github.com/Ranchero-Software/NetNewsWire/issues/5417>
-		if let coordinator, coordinator.isRootSplitCollapsed,
-		   didPushArticleViewController,
-		   !coordinator.isArticleViewControllerPending {
-			didPushArticleViewController = false
-			self.deselectIfNecessary()
-		}
-	}
-
-	func deselectIfNecessary() {
-		Self.logger.debug("MainTimelineViewController: deselectIfNecessary")
-
-		guard traitCollection.userInterfaceIdiom == .phone else {
-			return
-		}
-		guard let coordinator, coordinator.isRootSplitCollapsed else {
-			return
-		}
-
-		if coordinator.currentArticle != nil {
-			Self.logger.debug("MainTimelineViewController: deselectIfNecessary deselecting")
-			if let indexPath = collectionView?.indexPathsForSelectedItems?.first {
-				collectionView?.deselectItem(at: indexPath, animated: true)
-			}
-			coordinator.selectArticle(nil)
-		}
+		coordinator?.didReturnToTimeline(from: previousArticle)
+		previousArticle = nil
 	}
 
 	func restoreSelectionIfNecessary(adjustScroll: Bool) {
