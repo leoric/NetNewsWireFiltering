@@ -69,7 +69,7 @@ final class MainWindowController: NSWindowController, NSUserInterfaceValidations
 		}
 	}
 	private var searchSmartFeed: SmartFeed?
-	private var restoreArticleWindowScrollY: CGFloat?
+	private var restoredScrollPosition: RestoredScrollPosition?
 	// Holds the split view controller and the status bar.
 	private let mainWindowContentViewController = MainWindowContentViewController()
 	private var mouseoverLink: String? {
@@ -299,7 +299,7 @@ final class MainWindowController: NSWindowController, NSUserInterfaceValidations
 				item.title = Browser.titleForOpenInBrowserInverted
 			}
 
-			return currentLink != nil
+			return selectedArticles?.contains { $0.preferredLink != nil } ?? false
 		}
 
 		if item.action == #selector(nextUnread(_:)) {
@@ -432,9 +432,12 @@ final class MainWindowController: NSWindowController, NSUserInterfaceValidations
 	}
 
 	@IBAction func openArticleInBrowser(_ sender: Any?) {
-		if let link = currentLink {
-			Browser.open(link, invertPreference: NSApp.currentEvent?.modifierFlags.contains(.shift) ?? false)
+		guard let window else {
+			return
 		}
+		let invertPreference = NSApp.currentEvent?.modifierFlags.contains(.shift) ?? false
+		let inBackground = invertPreference ? !AppDefaults.openInBrowserInBackground : AppDefaults.openInBrowserInBackground
+		Browser.open(selectedLinks, inBackground: inBackground, window: window)
 	}
 
 	@IBAction func openInBrowser(_ sender: Any?) {
@@ -450,12 +453,13 @@ final class MainWindowController: NSWindowController, NSUserInterfaceValidations
 	}
 
 	@IBAction func openInBrowserUsingOppositeOfSettings(_ sender: Any?) {
+		guard let window else {
+			return
+		}
 		if !AppDefaults.openInBrowserInBackground {
-			window?.makeKeyAndOrderFront(self)
+			window.makeKeyAndOrderFront(self)
 		}
-		if let link = currentLink {
-			Browser.open(link, inBackground: !AppDefaults.openInBrowserInBackground)
-		}
+		Browser.open(selectedLinks, inBackground: !AppDefaults.openInBrowserInBackground, window: window)
 	}
 
 	@IBAction func nextUnread(_ sender: Any?) {
@@ -803,8 +807,7 @@ extension MainWindowController: TimelineContainerViewControllerDelegate {
 					detailState = .loading
 					startArticleExtractorForCurrentLink()
 				} else {
-					detailState = .article(articles.first!, restoreArticleWindowScrollY)
-					restoreArticleWindowScrollY = nil
+					detailState = .article(articles.first!, takeRestoredScrollY(for: articles.first!))
 				}
 			} else {
 				detailState = .multipleSelection
@@ -903,8 +906,7 @@ extension MainWindowController: ArticleExtractorDelegate {
 		// Replace the Loading page with the article’s own content.
 		// <https://github.com/Ranchero-Software/NetNewsWire/issues/5429>
 		if let article = oneSelectedArticle, articleExtractor?.state != .cancelled, detailViewController?.state(for: timelineSourceMode) == .loading {
-			let detailState = DetailState.article(article, restoreArticleWindowScrollY)
-			restoreArticleWindowScrollY = nil
+			let detailState = DetailState.article(article, takeRestoredScrollY(for: article))
 			detailViewController?.setState(detailState, mode: timelineSourceMode)
 		}
 		makeToolbarValidate()
@@ -913,8 +915,7 @@ extension MainWindowController: ArticleExtractorDelegate {
 	func articleExtractionDidComplete(extractedArticle: ExtractedArticle) {
 		if let article = oneSelectedArticle, articleExtractor?.state != .cancelled {
 			isShowingExtractedArticle = true
-			let detailState = DetailState.extracted(article, extractedArticle, restoreArticleWindowScrollY)
-			restoreArticleWindowScrollY = nil
+			let detailState = DetailState.extracted(article, extractedArticle, takeRestoredScrollY(for: article))
 			detailViewController?.setState(detailState, mode: timelineSourceMode)
 			makeToolbarValidate()
 		}
@@ -971,7 +972,7 @@ extension MainWindowController: MainWindowStatusBarViewDelegate {
 		}
 
 		let isSidebarHidden = sidebarSplitViewItem?.isCollapsed ?? false
-		let sidebarTitle = isSidebarHidden ? NSLocalizedString("Show Sidebar", comment: "Command") : NSLocalizedString("Hide Sidebar", comment: "Command")
+		let sidebarTitle = isSidebarHidden ? NSLocalizedString("Show Sidebar", comment: "Show Sidebar") : NSLocalizedString("Hide Sidebar", comment: "Hide Sidebar")
 		menu.insertItem(withTitle: sidebarTitle, action: #selector(NSSplitViewController.toggleSidebar(_:)), keyEquivalent: "", at: index)
 		menu.insertItem(NSMenuItem.separator(), at: index + 1)
 
@@ -1040,8 +1041,7 @@ private extension MainWindowController {
 		}
 
 		window.contentView?.layoutSubtreeIfNeeded()
-		applyRememberedGeometry()
-		sidebarSplitViewItem?.isCollapsed = isSidebarHidden
+		applyRememberedGeometry(isSidebarHidden: isSidebarHidden)
 
 		if let firstResponderView, firstResponderView.window === window {
 			window.makeFirstResponder(firstResponderView)
@@ -1163,6 +1163,10 @@ private extension MainWindowController {
 		return oneSelectedArticle?.preferredLink
 	}
 
+	var selectedLinks: [String] {
+		selectedArticles?.compactMap { $0.preferredLink } ?? []
+	}
+
 	// MARK: - State Restoration
 
 	func savableState() -> MainWindowState {
@@ -1215,6 +1219,18 @@ private extension MainWindowController {
 			if let timelineView = contentSplitViewController?.splitView.arrangedSubviews.first {
 				rememberedColumnLayoutTimelineHeight = Int(floor(timelineView.frame.height))
 			}
+		}
+	}
+
+	/// Applies the remembered geometry, then hides or shows the sidebar.
+	func applyRememberedGeometry(isSidebarHidden: Bool) {
+		applyRememberedGeometry()
+		sidebarSplitViewItem?.isCollapsed = isSidebarHidden
+
+		// In a narrow window, the timeline’s full width may not have fit while the sidebar was expanded.
+		// <https://github.com/Ranchero-Software/NetNewsWire/issues/5590>
+		if isSidebarHidden, timelineLayout == .standard, rememberedStandardLayoutWidths.count == 3, rememberedStandardLayoutWidths[1] > 0 {
+			splitViewController?.splitView.setPosition(CGFloat(rememberedStandardLayoutWidths[1]), ofDividerAt: 1)
 		}
 	}
 
@@ -1274,14 +1290,33 @@ private extension MainWindowController {
 
 		sidebarViewController?.restoreState(from: state.sidebarWindowState)
 
+		let isShowingExtractedArticle = state.detailWindowState?.isShowingExtractedArticle ?? false
+		let scrollPosition = RestoredScrollPosition(state)
+
+		// Restoring the timeline selects the article, which uses the scroll position right away.
+		// <https://github.com/Ranchero-Software/NetNewsWire/issues/5653>
+		if !isShowingExtractedArticle {
+			restoredScrollPosition = scrollPosition
+		}
 		timelineContainerViewController?.restoreState(from: state.timelineWindowState)
 		focusTimelineIfSidebarIsCollapsed()
-		restoreArticleWindowScrollY = state.detailWindowState?.windowScrollY
 
-		let isShowingExtractedArticle = state.detailWindowState?.isShowingExtractedArticle ?? false
+		// The scroll position is for the extracted article, not the regular article that shows first.
 		if isShowingExtractedArticle {
+			restoredScrollPosition = scrollPosition
 			startArticleExtractorForCurrentLink()
 		}
+	}
+
+	/// The restored scroll position, if it’s for this article. Clears it either way, so it’s used at most once.
+	func takeRestoredScrollY(for article: Article) -> CGFloat? {
+		defer {
+			restoredScrollPosition = nil
+		}
+		guard let restoredScrollPosition, restoredScrollPosition.articleKey == ArticleIdentityKey(article) else {
+			return nil
+		}
+		return restoredScrollPosition.scrollY
 	}
 
 	// MARK: - Command Validation
@@ -1352,7 +1387,7 @@ private extension MainWindowController {
 			result = false
 		}
 
-		let commandName = markingRead ? NSLocalizedString("Mark as Read", comment: "Command") : NSLocalizedString("Mark as Unread", comment: "Command")
+		let commandName = markingRead ? NSLocalizedString("Mark as Read", comment: "Mark as Read") : NSLocalizedString("Mark as Unread", comment: "Mark as Unread")
 
 		if let menuItem = item as? NSMenuItem {
 			menuItem.title = commandName
@@ -1440,7 +1475,7 @@ private extension MainWindowController {
 			result = false
 		}
 
-		let commandName = starring ? NSLocalizedString("Mark as Starred", comment: "Command") : NSLocalizedString("Mark as Unstarred", comment: "Command")
+		let commandName = starring ? NSLocalizedString("Mark as Starred", comment: "Mark as Starred") : NSLocalizedString("Mark as Unstarred", comment: "Mark as Unstarred")
 
 		if let menuItem = item as? NSMenuItem {
 			menuItem.title = commandName
@@ -1463,8 +1498,8 @@ private extension MainWindowController {
 	func validateToggleReadFeeds(_ item: NSValidatedUserInterfaceItem) -> Bool {
 		guard let menuItem = item as? NSMenuItem else { return false }
 
-		let showCommand = NSLocalizedString("Show Read Feeds", comment: "Command")
-		let hideCommand = NSLocalizedString("Hide Read Feeds", comment: "Command")
+		let showCommand = NSLocalizedString("Show Read Feeds", comment: "Show Read Feeds")
+		let hideCommand = NSLocalizedString("Hide Read Feeds", comment: "Hide Read Feeds")
 		menuItem.title = sidebarViewController?.isReadFiltered ?? false ? showCommand : hideCommand
 		return true
 	}
@@ -1495,7 +1530,7 @@ private extension MainWindowController {
 			if let place {
 				button.toolTip = isReadFiltered ? place.localizedShowCommand : place.localizedHideCommand
 			} else {
-				button.toolTip = NSLocalizedString("Hide Read Articles", comment: "Command")
+				button.toolTip = NSLocalizedString("Hide Read Articles", comment: "Hide Read Articles")
 			}
 			let isFilterOn = isReadFiltered || (timelineContainerViewController?.alwaysHidesReadArticles ?? false)
 			button.image = isFilterOn ? Assets.Images.filterActive : Assets.Images.filterInactive
@@ -1595,8 +1630,7 @@ private extension MainWindowController {
 			rememberedStandardLayoutWidths = state.splitViewWidths
 		}
 		rememberedColumnLayoutTimelineHeight = state.columnLayoutTimelineHeight
-		applyRememberedGeometry()
-		sidebarSplitViewItem?.isCollapsed = state.isSidebarHidden
+		applyRememberedGeometry(isSidebarHidden: state.isSidebarHidden)
 	}
 
 	func configureToolbarView() {
@@ -1613,12 +1647,12 @@ private extension MainWindowController {
 		let menu = NSMenu()
 
 		let newFeedItem = NSMenuItem()
-		newFeedItem.title = NSLocalizedString("New Feed…", comment: "Command")
+		newFeedItem.title = NSLocalizedString("New Feed…", comment: "New Feed…")
 		newFeedItem.action = #selector(AppDelegate.showAddFeedWindow(_:))
 		menu.addItem(newFeedItem)
 
 		let newFolderFeedItem = NSMenuItem()
-		newFolderFeedItem.title = NSLocalizedString("New Folder…", comment: "Command")
+		newFolderFeedItem.title = NSLocalizedString("New Folder…", comment: "New Folder…")
 		newFolderFeedItem.action = #selector(AppDelegate.showAddFolderWindow(_:))
 		menu.addItem(newFolderFeedItem)
 
@@ -1703,5 +1737,22 @@ private extension MainWindowController {
 		} else {
 			toolbarView.timelineUnreadIndicatorPosition = nil
 		}
+	}
+}
+
+// MARK: - RestoredScrollPosition
+
+/// The article view scroll position from state restoration, and the article it belongs to.
+private struct RestoredScrollPosition {
+
+	let articleKey: ArticleIdentityKey
+	let scrollY: CGFloat
+
+	init?(_ state: MainWindowState) {
+		guard let accountID = state.timelineWindowState?.selectedAccountID, let articleID = state.timelineWindowState?.selectedArticleID, let scrollY = state.detailWindowState?.windowScrollY else {
+			return nil
+		}
+		self.articleKey = ArticleIdentityKey(accountID: accountID, articleID: articleID)
+		self.scrollY = scrollY
 	}
 }

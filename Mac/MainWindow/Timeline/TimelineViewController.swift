@@ -513,21 +513,26 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 	// MARK: - Actions
 
 	@objc func openArticleInBrowser(_ sender: Any?) {
-		guard let article = oneSelectedArticle else {
-			return
-		}
-
-		// A ⌘- or ⇧-double-click can leave a different article, or several, selected.
+		// A cmd-double-click only changes the selection.
+		// <https://github.com/Ranchero-Software/NetNewsWire/issues/5620>
+		// A shift-double-click can leave a different article, or several, selected.
 		// <https://github.com/Ranchero-Software/NetNewsWire/issues/5581>
 		if let tableView = sender as? NSTableView, tableView === self.tableView {
-			guard let clickedArticle = articles.articleAtRow(tableView.clickedRow), ArticleIdentityKey(clickedArticle) == ArticleIdentityKey(article) else {
+			if NSApp.currentEvent?.modifierFlags.contains(.command) ?? false {
+				return
+			}
+			guard let article = oneSelectedArticle, let clickedArticle = articles.articleAtRow(tableView.clickedRow), ArticleIdentityKey(clickedArticle) == ArticleIdentityKey(article) else {
 				return
 			}
 		}
 
-		if let link = article.preferredLink {
-			Browser.open(link, invertPreference: NSApp.currentEvent?.modifierFlags.contains(.shift) ?? false)
+		guard let window = view.window else {
+			return
 		}
+		let links = selectedArticles.compactMap { $0.preferredLink }
+		let invertPreference = NSApp.currentEvent?.modifierFlags.contains(.shift) ?? false
+		let inBackground = invertPreference ? !AppDefaults.openInBrowserInBackground : AppDefaults.openInBrowserInBackground
+		Browser.open(links, inBackground: inBackground, window: window)
 	}
 
 	@IBAction func toggleStatusOfSelectedArticles(_ sender: Any?) {
@@ -1339,8 +1344,7 @@ extension TimelineViewController: NSUserInterfaceValidations {
 				item.title = Browser.titleForOpenInBrowserInverted
 			}
 
-			let currentLink = oneSelectedArticle?.preferredLink
-			return currentLink != nil
+			return selectedArticles.contains { $0.preferredLink != nil }
 		}
 
 		if item.action == #selector(copy(_:)) {

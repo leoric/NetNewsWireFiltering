@@ -84,7 +84,7 @@ enum MainWindowToolbarItem: String, CaseIterable, Sendable {
 		case .add:
 			NSLocalizedString("Add Item", comment: "Add Item")
 		case .markAllAsRead:
-			NSLocalizedString("Mark All as Read", comment: "Command")
+			NSLocalizedString("Mark All as Read", comment: "Mark All as Read")
 		case .readArticlesFilter:
 			NSLocalizedString("Read Articles Filter", comment: "Read Articles Filter")
 		case .cleanUp:
@@ -104,7 +104,7 @@ enum MainWindowToolbarItem: String, CaseIterable, Sendable {
 		case .share:
 			NSLocalizedString("Share", comment: "Share button")
 		case .openInBrowser:
-			NSLocalizedString("Open in Browser", comment: "Command")
+			NSLocalizedString("Open in Browser", comment: "Open in Browser")
 		case .articleThemeMenu:
 			NSLocalizedString("Article Theme", comment: "Article Theme")
 		}

@@ -61,7 +61,7 @@ struct SidebarItemNode: Hashable, Sendable {
 
 	private var activityManager = ActivityManager()
 
-	private var rootSplitViewController: RootSplitViewController!
+	private(set) var rootSplitViewController: RootSplitViewController!
 
 	/// Holds the feeds list, timeline, and article view when the split view is collapsed.
 	private let compactNavigationController = UINavigationController()
@@ -156,8 +156,12 @@ struct SidebarItemNode: Hashable, Sendable {
 		(preSearchTimelineFeed ?? timelineFeed)?.sidebarItemID
 	}
 
+	/// Nil when the timeline isn’t showing.
 	var markAllAsReadButton: UIBarButtonItem? {
-		mainTimelineViewController?.markAllAsReadButton
+		guard let mainTimelineViewController, mainTimelineViewController.viewIfLoaded?.window != nil else {
+			return nil
+		}
+		return mainTimelineViewController.markAllAsReadButton
 	}
 
 	// In collapsed mode, the article view is in the window only while it’s on top of the navigation stack.
@@ -578,6 +582,13 @@ struct SidebarItemNode: Hashable, Sendable {
 	}
 
 	func showSearch() {
+		// Clearing the feed selection would also clear the search results.
+		guard !isSearching else {
+			revealColumn(.supplementary) { [weak self] in
+				self?.mainTimelineViewController?.focusSearch()
+			}
+			return
+		}
 		selectSidebarItem(indexPath: nil) {
 			self.rootSplitViewController.showColumn(.supplementary)
 			DispatchQueue.main.asyncAfter(deadline: .now()) {
@@ -1329,9 +1340,12 @@ struct SidebarItemNode: Hashable, Sendable {
 		guard SmartFeedsController.shared.isShown(smartFeed) else {
 			return
 		}
-		markExpanded(SmartFeedsController.shared)
-		ensureFeedIsAvailableToSelect(smartFeed) {
-			self.selectFeed(smartFeed, animations: [.navigation, .scroll], completion: completion)
+		// Ending a search restores the feed from before the search, so end it before selecting.
+		hideSearch {
+			self.markExpanded(SmartFeedsController.shared)
+			self.ensureFeedIsAvailableToSelect(smartFeed) {
+				self.selectFeed(smartFeed, animations: [.navigation, .scroll], completion: completion)
+			}
 		}
 	}
 
@@ -1706,11 +1720,15 @@ struct SidebarItemNode: Hashable, Sendable {
 		}
 	}
 
+	var isShowingReaderView: Bool {
+		articleViewController?.currentState?.isShowingExtractedArticle ?? false
+	}
+
 	func toggleReaderViewForCurrentArticle() {
 		guard currentArticle != nil else {
 			return
 		}
-		articleViewController?.toggleReaderView(nil)
+		articleViewController?.toggleArticleExtractor(self)
 	}
 
 	func toggleRead(_ article: Article) {
@@ -1845,7 +1863,10 @@ struct SidebarItemNode: Hashable, Sendable {
 		guard let feed = timelineFeed as? Feed ?? currentArticle?.feed else {
 			return
 		}
-		showFeedInspector(for: feed)
+		// Ending a search clears the current article, so the feed has to be found first.
+		hideSearch {
+			self.showFeedInspector(for: feed)
+		}
 	}
 
 	func showFeedInspector(for feed: Feed) {
@@ -1868,12 +1889,7 @@ struct SidebarItemNode: Hashable, Sendable {
 		hostingController.modalPresentationStyle = .formSheet
 		hostingController.preferredContentSize = UIViewController.formSheetSize
 
-		// Presenting over an active nav-bar-hosted search bar crashes inside UIKit.
-		guard let mainTimelineViewController else {
-			rootSplitViewController.present(hostingController, animated: true)
-			return
-		}
-		mainTimelineViewController.hideSearch {
+		hideSearch {
 			self.rootSplitViewController.present(hostingController, animated: true)
 		}
 	}
@@ -1882,7 +1898,19 @@ struct SidebarItemNode: Hashable, Sendable {
 		let hostingController = UIHostingController(rootView: AddFolderView())
 		hostingController.modalPresentationStyle = .formSheet
 		hostingController.preferredContentSize = UIViewController.formSheetSize
-		mainFeedCollectionViewController.present(hostingController, animated: true)
+		hideSearch {
+			self.mainFeedCollectionViewController.present(hostingController, animated: true)
+		}
+	}
+
+	/// Ends any active search, then calls `completion`.
+	/// Use this before presenting a sheet, because presenting over an active nav-bar-hosted search bar crashes inside UIKit.
+	private func hideSearch(completion: @escaping () -> Void) {
+		guard let mainTimelineViewController else {
+			completion()
+			return
+		}
+		mainTimelineViewController.hideSearch(completion: completion)
 	}
 
 	func showFullScreenImage(image: UIImage, imageTitle: String?, transition: ImageTransition) {
@@ -1924,6 +1952,28 @@ struct SidebarItemNode: Hashable, Sendable {
 			return
 		}
 		UIApplication.shared.open(url, options: [:])
+	}
+
+	/// Opens the current article where the Open Links in NetNewsWire setting says,
+	/// or the other way when `invertingBrowserPreference` is true.
+	func openCurrentArticleLink(invertingBrowserPreference: Bool = false) {
+		if AppDefaults.useSystemBrowser != invertingBrowserPreference {
+			showBrowserForCurrentArticle()
+		} else {
+			articleViewController?.openInSafariViewController()
+		}
+	}
+
+	func findInArticle() {
+		articleViewController?.find(nil)
+	}
+
+	func findNextInArticle() {
+		articleViewController?.findNext(nil)
+	}
+
+	func findPreviousInArticle() {
+		articleViewController?.findPrevious(nil)
 	}
 
 	func showInAppBrowser() {

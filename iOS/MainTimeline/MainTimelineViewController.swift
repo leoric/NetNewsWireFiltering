@@ -28,8 +28,10 @@ final class MainTimelineViewController: UIViewController, UndoableCommandRunner 
 	private var markReadBehavior = AppDefaults.markReadBehavior {
 		didSet {
 			if markReadBehavior != oldValue {
-				updateVisibleScrollPastFooters()
-				invalidateScrollPastFooterSize()
+				if isViewLoaded {
+					// The layout includes the footer only when marking read on scroll.
+					collectionView?.collectionViewLayout.invalidateLayout()
+				}
 				noteRowsScrolledPast()
 			}
 		}
@@ -363,12 +365,19 @@ final class MainTimelineViewController: UIViewController, UndoableCommandRunner 
 		}
 		searchController.isActive = false
 		guard let transitionCoordinator = searchController.transitionCoordinator else {
-			completion?()
+			// Async so that completion runs after endSearching, which is also async.
+			DispatchQueue.main.async {
+				completion?()
+			}
 			return
 		}
 		transitionCoordinator.animate(alongsideTransition: nil) { _ in
 			completion?()
 		}
+	}
+
+	func focusSearch() {
+		navigationItem.searchController?.searchBar.becomeFirstResponder()
 	}
 
 	func showSearchAll() {
@@ -489,17 +498,21 @@ final class MainTimelineViewController: UIViewController, UndoableCommandRunner 
 		coordinator?.showFeedInspector()
 	}
 
+	// Menu items and key commands for these go on to RootSplitViewController,
+	// which knows when they're unavailable.
+	override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+		if sender is UICommand {
+			switch action {
+			case #selector(showFeedInspector(_:)), #selector(markAllAsRead(_:) as (Any?) -> Void), #selector(nextUnread(_:)):
+				return false
+			default:
+				break
+			}
+		}
+		return super.canPerformAction(action, withSender: sender)
+	}
+
 	// MARK: - IBActions
-
-	@objc func openInBrowser(_ sender: Any?) {
-		assert(coordinator != nil)
-		coordinator?.showBrowserForCurrentArticle()
-	}
-
-	@objc func openInAppBrowser(_ sender: Any?) {
-		assert(coordinator != nil)
-		coordinator?.showInAppBrowser()
-	}
 
 	@IBAction func toggleFilter(_ sender: Any) {
 		assert(coordinator != nil)
@@ -507,32 +520,8 @@ final class MainTimelineViewController: UIViewController, UndoableCommandRunner 
 	}
 
 	@IBAction func markAllAsRead(_ sender: Any?) {
-		guard let coordinator else {
-			assertionFailure("Expected coordinator")
-			return
-		}
-		let title = NSLocalizedString("Mark All as Read", comment: "Command")
-
-		let articlesToMark = coordinator.articles
-
-		if let source = sender as? UIBarButtonItem {
-			MarkAsReadAlertController.confirm(self, confirmTitle: title, sourceType: source) { [weak self] in
-				self?.coordinator?.markAsReadAndShowSidebar(articlesToMark)
-			}
-		}
-
-		if sender is UIKeyCommand {
-			guard let collectionView else {
-				return
-			}
-			guard let indexPath = collectionView.indexPathsForSelectedItems?.first, let contentView = collectionView.cellForItem(at: indexPath)?.contentView else {
-				return
-			}
-
-			MarkAsReadAlertController.confirm(self, confirmTitle: title, sourceType: contentView) { [weak self] in
-				self?.coordinator?.markAsReadAndShowSidebar(articlesToMark)
-			}
-		}
+		assert(coordinator != nil)
+		coordinator?.rootSplitViewController.markAllAsRead(sender)
 	}
 
 	@IBAction func nextUnread(_ sender: Any) {
@@ -872,7 +861,6 @@ private extension MainTimelineViewController {
 	private func configureCollectionView(_ dataSource: UICollectionViewDiffableDataSource<Int, Article>) {
 		var config = UICollectionLayoutListConfiguration(appearance: .plain)
 		config.headerMode = .none
-		config.footerMode = .supplementary
 		// An opaque section background would cover the collection view’s backgroundView.
 		config.backgroundColor = .clear
 		// System separators between rows, none above the first row or below the last. Each cell lines its separator up with its text.
@@ -880,6 +868,8 @@ private extension MainTimelineViewController {
 			var separatorConfiguration = sectionSeparatorConfiguration
 			separatorConfiguration.color = TimelineColors.separator
 			separatorConfiguration.topSeparatorVisibility = .hidden
+			// Ends where the text does. The default adds the trailing safe area, which the section’s insets already leave out.
+			separatorConfiguration.bottomSeparatorInsets.trailing = MainTimelineDefaultCellLayout.cellPadding.right
 			if let collectionView = self?.collectionView, indexPath.item == collectionView.numberOfItems(inSection: indexPath.section) - 1 {
 				separatorConfiguration.bottomSeparatorVisibility = .hidden
 			}
@@ -986,8 +976,8 @@ private extension MainTimelineViewController {
 
 			// Set up the read action
 			let readTitle = article.status.read ?
-				NSLocalizedString("Mark as Unread", comment: "Command") :
-				NSLocalizedString("Mark as Read", comment: "Command")
+				NSLocalizedString("Mark as Unread", comment: "Mark as Unread") :
+				NSLocalizedString("Mark as Read", comment: "Mark as Read")
 
 			let readAction = UIContextualAction(style: .normal, title: readTitle) { [weak self] _, _, completion in
 
@@ -1016,29 +1006,33 @@ private extension MainTimelineViewController {
 		collectionView?.refreshControl?.addTarget(self, action: #selector(refreshAccounts(_:)), for: .valueChanged)
 		collectionView?.contentInsetAdjustmentBehavior = .automatic
 
-		let layout = UICollectionViewCompositionalLayout { _, layoutEnvironment in
-			let listConfig = config
+		let layout = UICollectionViewCompositionalLayout { [weak self] _, layoutEnvironment in
+			var listConfig = config
+			listConfig.footerMode = self?.markReadBehavior == .selectionAndScrolledPast ? .supplementary : .none
 
 			let section = NSCollectionLayoutSection.list(using: listConfig, layoutEnvironment: layoutEnvironment)
 
 			/// Note to future self: apply insets that affect cell width
 			/// calculations (leading swipe actions with sidebar visible)
 			let sidebarOverlapWidth = layoutEnvironment.container.contentInsets.leading
+			// The trailing safe area, such as the vertical bar on iPhone Duo’s outer screen in portrait.
+			let trailingOverlapWidth = layoutEnvironment.container.contentInsets.trailing
 			// container.contentSize includes the width under the sidebar.
-			let remainingWidth = layoutEnvironment.container.contentSize.width - sidebarOverlapWidth
+			let remainingWidth = layoutEnvironment.container.contentSize.width - sidebarOverlapWidth - trailingOverlapWidth
 			let leadingInset = remainingWidth > 0 ? sidebarOverlapWidth : 0
+			let trailingInset = remainingWidth > 0 ? trailingOverlapWidth : 0
 			section.contentInsets = NSDirectionalEdgeInsets(
 				top: 0,
 				leading: leadingInset,
 				bottom: 0,
-				trailing: 0
+				trailing: trailingInset
 			)
 
 			for boundarySupplementaryItem in section.boundarySupplementaryItems {
 				// Plain lists pin footers to the visible area. The footer belongs after the last row.
 				boundarySupplementaryItem.pinToVisibleBounds = false
 				// The section’s inset doesn’t apply to the footer, so it gets its own, to keep it out from under the sidebar.
-				boundarySupplementaryItem.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: leadingInset, bottom: 0, trailing: 0)
+				boundarySupplementaryItem.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: leadingInset, bottom: 0, trailing: trailingInset)
 			}
 
 			return section
@@ -1335,7 +1329,7 @@ private extension MainTimelineViewController {
 private extension MainTimelineViewController {
 
 	func configureScrollPastFooter(_ footerView: MainTimelineScrollPastFooterView) {
-		footerView.height = markReadBehavior == .selectionAndScrolledPast ? scrollPastFooterHeight : 0
+		footerView.height = scrollPastFooterHeight
 	}
 
 	func updateVisibleScrollPastFooters() {
@@ -1612,8 +1606,8 @@ extension MainTimelineViewController {
 		guard !article.status.read || article.isAvailableToMarkUnread else { return nil }
 
 		let title = article.status.read ?
-			NSLocalizedString("Mark as Unread", comment: "Command") :
-			NSLocalizedString("Mark as Read", comment: "Command")
+			NSLocalizedString("Mark as Unread", comment: "Mark as Unread") :
+			NSLocalizedString("Mark as Read", comment: "Mark as Read")
 		let image = article.status.read ? Assets.Images.circleClosed : Assets.Images.circleOpen
 
 		let action = UIAction(title: title, image: image) { [weak self] _ in
@@ -1640,8 +1634,8 @@ extension MainTimelineViewController {
 	func toggleArticleStarStatusAction(_ article: Article) -> UIAction {
 
 		let title = article.status.starred ?
-			NSLocalizedString("Mark as Unstarred", comment: "Command") :
-			NSLocalizedString("Mark as Starred", comment: "Command")
+			NSLocalizedString("Mark as Unstarred", comment: "Mark as Unstarred") :
+			NSLocalizedString("Mark as Starred", comment: "Mark as Starred")
 		let image = article.status.starred ? Assets.Images.starOpen : Assets.Images.starClosed
 
 		let action = UIAction(title: title, image: image) { [weak self] _ in
@@ -1675,7 +1669,7 @@ extension MainTimelineViewController {
 			return nil
 		}
 
-		let title = NSLocalizedString("Mark Above as Read", comment: "Command")
+		let title = NSLocalizedString("Mark Above as Read", comment: "Mark Above as Read")
 		let image = Assets.Images.markAboveAsRead
 		let action = UIAction(title: title, image: image) { [weak self] _ in
 			MarkAsReadAlertController.confirm(self, confirmTitle: title, sourceType: contentView) { [weak self] in
@@ -1700,7 +1694,7 @@ extension MainTimelineViewController {
 			return nil
 		}
 
-		let title = NSLocalizedString("Mark Below as Read", comment: "Command")
+		let title = NSLocalizedString("Mark Below as Read", comment: "Mark Below as Read")
 		let image = Assets.Images.markBelowAsRead
 		let action = UIAction(title: title, image: image) { [weak self] _ in
 			MarkAsReadAlertController.confirm(self, confirmTitle: title, sourceType: contentView) { [weak self] in
@@ -1715,7 +1709,7 @@ extension MainTimelineViewController {
 			return nil
 		}
 
-		let title = NSLocalizedString("Mark Above as Read", comment: "Command")
+		let title = NSLocalizedString("Mark Above as Read", comment: "Mark Above as Read")
 		let cancel = {
 			completion(true)
 		}
@@ -1734,7 +1728,7 @@ extension MainTimelineViewController {
 			return nil
 		}
 
-		let title = NSLocalizedString("Mark Below as Read", comment: "Command")
+		let title = NSLocalizedString("Mark Below as Read", comment: "Mark Below as Read")
 		let cancel = {
 			completion(true)
 		}
@@ -1839,7 +1833,7 @@ extension MainTimelineViewController {
 			return nil
 		}
 
-		let localizedMenuText = NSLocalizedString("Mark All as Read in “%@”", comment: "Command")
+		let localizedMenuText = NSLocalizedString("Mark All as Read in “%@”", comment: "Mark All as Read in “%@”")
 		let title = NSString.localizedStringWithFormat(localizedMenuText as NSString, feed.nameForDisplay) as String
 
 		let action = UIAction(title: title, image: Assets.Images.markAllAsRead) { [weak self] _ in
@@ -1860,7 +1854,7 @@ extension MainTimelineViewController {
 			return nil
 		}
 
-		let localizedMenuText = NSLocalizedString("Mark All as Read in “%@”", comment: "Command")
+		let localizedMenuText = NSLocalizedString("Mark All as Read in “%@”", comment: "Mark All as Read in “%@”")
 		let title = NSString.localizedStringWithFormat(localizedMenuText as NSString, feed.nameForDisplay) as String
 		let cancel = {
 			completion(true)
@@ -1878,7 +1872,7 @@ extension MainTimelineViewController {
 
 	func copyArticleURLAction(_ article: Article) -> UIAction? {
 		guard let url = article.preferredURL else { return nil }
-		let title = NSLocalizedString("Copy Article URL", comment: "Command")
+		let title = NSLocalizedString("Copy Article URL", comment: "Copy Article URL")
 		let action = UIAction(title: title, image: Assets.Images.copy) { _ in
 			UIPasteboard.general.url = url
 		}
@@ -1887,7 +1881,7 @@ extension MainTimelineViewController {
 
 	func copyExternalURLAction(_ article: Article) -> UIAction? {
 		guard let externalLink = article.externalLink, externalLink != article.preferredLink, let url = URL(string: externalLink) else { return nil }
-		let title = NSLocalizedString("Copy External URL", comment: "Command")
+		let title = NSLocalizedString("Copy External URL", comment: "Copy External URL")
 		let action = UIAction(title: title, image: Assets.Images.copy) { _ in
 			UIPasteboard.general.url = url
 		}
@@ -1903,7 +1897,7 @@ extension MainTimelineViewController {
 		guard article.preferredURL != nil else {
 			return nil
 		}
-		let title = NSLocalizedString("Open in Browser", comment: "Command")
+		let title = NSLocalizedString("Open in Browser", comment: "Open in Browser")
 		let action = UIAction(title: title, image: Assets.Images.safari) { [weak self] _ in
 			self?.showBrowserForArticle(article)
 		}
@@ -1915,7 +1909,7 @@ extension MainTimelineViewController {
 			return nil
 		}
 
-		let title = NSLocalizedString("Open in Browser", comment: "Command")
+		let title = NSLocalizedString("Open in Browser", comment: "Open in Browser")
 		let action = UIAlertAction(title: title, style: .default) { [weak self] _ in
 			self?.showBrowserForArticle(article)
 			completion(true)
